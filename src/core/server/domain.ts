@@ -26,6 +26,8 @@ const NON_SECRET_AGENT_VARIABLES = [
   "CURSOR_AGENT",
 ] as const;
 
+const TOKEN = /^[\w.:@/+-]{1,128}$/u;
+
 export const Launcher = Schema.Struct({
   pid: Pid,
   program: Schema.String,
@@ -39,7 +41,7 @@ export const agentOf = (env: Readonly<Record<string, string | undefined>>) =>
   Object.fromEntries(
     NON_SECRET_AGENT_VARIABLES.flatMap((key) => {
       const value = env[key];
-      return value === undefined ? [] : [[key, value]];
+      return value !== undefined && TOKEN.test(value) ? [[key, value]] : [];
     }),
   );
 
