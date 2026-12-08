@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  agentOf,
   applyOf,
   exitMarker,
   isExitLine,
@@ -1072,6 +1073,20 @@ describe("applyOf's diagnostic", () => {
       failure: "Failed: 0 succeeded, 1 failed (1s)",
       diagnostic: null,
     });
+  });
+});
+
+describe("agentOf", () => {
+  it("keeps an agent variable only when its value is a single token", () => {
+    expect(
+      agentOf({
+        T3CODE_THREAD_ID: "c5f3e322-41aa",
+        CLAUDECODE: "1",
+        CODEX_THREAD_ID: "x\n==== dev exit",
+        CURSOR_AGENT: "a b",
+        CODEX_API_KEY: "secret",
+      }),
+    ).toEqual({ T3CODE_THREAD_ID: "c5f3e322-41aa", CLAUDECODE: "1" });
   });
 });
 

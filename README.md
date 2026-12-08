@@ -37,7 +37,8 @@ exits 1 when `--timeout` (default 60 s) passes or the run ends first.
 The start line names who ran `start`, as `launcher=<pid> (<program>)` and the agent session
 variables in its environment (`T3CODE_THREAD_ID`, `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`,
 `CODEX_THREAD_ID` and a few more), and `record.json` keeps the same as `launcher`. Only the
-program is kept, since a command line can carry secrets. `status` prints `state` as `running`,
+program is kept, since a command line can carry secrets, and a variable only when its value is
+a single token, so no value can break the log line. `status` prints `state` as `running`,
 `starting`, `degraded` (alchemy logged a failure), `orphaned` (the runner died and its command
 lives), `killed` or `stopped`. `killed` is a run whose runner and command died without its exit
 line, as SIGKILL, the OOM killer or a reboot leaves it; `diagnostic` names the runner's pid and
