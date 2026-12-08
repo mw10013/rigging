@@ -44,7 +44,7 @@ else
   status=1
 fi
 
-echo "== rules: RunningMeansApplied, DegradedMeansFailed, ExitedMeansDied, PortTakenMeansStranger, RunnerEndsTheRun"
+echo "== rules: RunningMeansApplied, DegradedMeansFailed, ExitedMeansDied, PortTakenMeansStranger, RunnerEndsTheRun, KilledMeansCrashed"
 result=$(tlc main ServerStart.tla)
 if passed "$result"; then
   grep "distinct states found" <<<"$result"

@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import { app, NoAppError } from "#rigging/core/app.ts";
 import { command as port } from "#rigging/core/server/port.ts";
 
-import { RunId, ServerName } from "./domain.ts";
+import { LauncherJson, RunId, ServerName } from "./domain.ts";
 import * as Server from "./server.ts";
 
 export const appRoot = Effect.try({
@@ -114,13 +114,21 @@ const runCommand = Command.make(
       Flag.withDescription("The run id start passes"),
     ),
     note,
+    launcher: Flag.String("launcher").pipe(
+      Flag.withSchema(LauncherJson),
+      Flag.optional,
+      Flag.withDescription("Who ran start, as JSON; start passes it"),
+    ),
     command: commandArguments,
   },
-  ({ name, run, note, command }) =>
+  ({ name, run, note, launcher, command }) =>
     Effect.gen(function* () {
       const root = yield* appRoot;
       const [program, ...args] = command;
-      const code = yield* Server.run(root, name, run, note, [program, ...args]);
+      const code = yield* Server.run(root, name, run, note, launcher, [
+        program,
+        ...args,
+      ]);
       process.exitCode = code;
     }),
 ).pipe(

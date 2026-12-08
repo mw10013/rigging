@@ -203,7 +203,10 @@ describe("rigging server", () => {
     const lines = log().split("\n").slice(0, -1);
     const stamp = new RegExp(`^${ISO} `, "u");
     expect(lines[0]).toMatch(
-      new RegExp(`^${ISO} ==== dev start ${ISO} run=${started.json.run}$`, "u"),
+      new RegExp(
+        String.raw`^${ISO} ==== dev start ${ISO} run=${started.json.run} launcher=\d+ `,
+        "u",
+      ),
     );
     for (const text of ["listening on ", "a stderr line", "got SIGTERM"])
       expect(lines.find((line) => line.includes(text))).toMatch(stamp);
@@ -492,7 +495,7 @@ see ${now.json.log}`;
       process.kill(started.json.pid, "SIGKILL");
       process.kill(-started.json.group, "SIGKILL");
       expect(alive(detached())).toBe(true);
-      expect(server("status", "dev").json.state).toBe("stopped");
+      expect(server("status", "dev").json.state).toBe("killed");
       expect(
         server("start", "dev", "--", "node", "server.mjs").json.state,
       ).toBe("running");
@@ -512,6 +515,69 @@ see ${now.json.log}`;
     expect(restarted.json.run).not.toBe(started.json.run);
     expect(alive(started.json.group)).toBe(false);
   }, 60_000);
+
+  it("reports a run whose runner and group were SIGKILLed as killed, in status and the next start", () => {
+    const started = server("start", "dev", "--", "node", "server.mjs");
+    process.kill(started.json.pid, "SIGKILL");
+    process.kill(-started.json.group, "SIGKILL");
+
+    const killed = server("status", "dev");
+    expect(killed.code).toBe(3);
+    expect(killed.json).toMatchObject({
+      state: "killed",
+      run: started.json.run,
+      pid: started.json.pid,
+      port: null,
+      log: started.json.log,
+    });
+    const diagnostic = `the dev server's runner (pid ${String(started.json.pid)}, run ${started.json.run}) vanished without an exit line; it was likely killed with SIGKILL`;
+    expect(killed.json.diagnostic).toBe(diagnostic);
+    expect(log()).not.toContain("==== dev exit");
+
+    const restarted = server("start", "dev", "--", "node", "server.mjs");
+    expect(restarted.json.state).toBe("running");
+    expect(restarted.stderr).toContain(
+      `warn  ${diagnostic}; see ${started.json.log}`,
+    );
+  }, 60_000);
+
+  it("names who launched a run in its start line and record, and no secret", () => {
+    const launched = spawnSync(
+      "sh",
+      [
+        "-c",
+        `echo $$ >&2; vpx ${ENTRY} server start dev -- node server.mjs; true`,
+      ],
+      {
+        cwd: checkout,
+        env: {
+          ...process.env,
+          T3CODE_THREAD_ID: "c5f3e322",
+          CODEX_API_KEY: "SENTINEL",
+        },
+        encoding: "utf8",
+      },
+    );
+    const shell = Number(launched.stderr.split("\n")[0]);
+    const { run } = JSON.parse(launched.stdout) as Printed;
+
+    expect(log().split("\n")[0]).toContain(
+      `run=${run} launcher=${String(shell)} (sh) T3CODE_THREAD_ID=c5f3e322`,
+    );
+    const record = fs.readFileSync(
+      path.join(checkout, ".rigging/servers/dev/record.json"),
+      "utf8",
+    );
+    expect(JSON.parse(record)).toMatchObject({
+      launcher: {
+        pid: shell,
+        program: "sh",
+        agent: { T3CODE_THREAD_ID: "c5f3e322" },
+      },
+    });
+    expect(log()).not.toContain("SENTINEL");
+    expect(record).not.toContain("SENTINEL");
+  }, 60_000);
 });
 
 describe("rigging server logs", () => {
@@ -526,7 +592,7 @@ describe("rigging server logs", () => {
     const latest = server("logs", "dev");
     expect(latest.code).toBe(0);
     expect(latest.stdout.split("\n")[0]).toMatch(
-      new RegExp(`^${ISO} ==== dev start ${ISO} run=${second.run}$`, "u"),
+      new RegExp(`^${ISO} ==== dev start ${ISO} run=${second.run} `, "u"),
     );
     expect(server("logs", "dev", "-n", "2").stdout).toBe(
       `${latest.stdout.trimEnd().split("\n").slice(-2).join("\n")}\n`,
@@ -1018,6 +1084,7 @@ describe("stateOf", () => {
     group: 11,
     startedAt: "2026-11-03T00:00:00.000Z",
     command: ["node"],
+    launcher: Option.none(),
   });
 
   it("reads a dead runner with a live group as orphaned", () => {
@@ -1025,17 +1092,31 @@ describe("stateOf", () => {
       stateOf(record, {
         runner: false,
         group: true,
+        recordOutlivedRunner: true,
         answering: true,
         apply: { _tag: "None" },
       }),
     ).toBe("orphaned");
   });
 
-  it("reads a record with nothing alive as stopped", () => {
+  it("reads a record with nothing alive as killed", () => {
     expect(
       stateOf(record, {
         runner: false,
         group: false,
+        recordOutlivedRunner: true,
+        answering: false,
+        apply: { _tag: "None" },
+      }),
+    ).toBe("killed");
+  });
+
+  it("reads a record that its runner removed while it was sighted as stopped", () => {
+    expect(
+      stateOf(record, {
+        runner: false,
+        group: false,
+        recordOutlivedRunner: false,
         answering: false,
         apply: { _tag: "None" },
       }),
@@ -1047,6 +1128,7 @@ describe("stateOf", () => {
       stateOf(record, {
         runner: true,
         group: true,
+        recordOutlivedRunner: true,
         answering: true,
         apply: { _tag: "Failed", failure: "x", diagnostic: null },
       }),
@@ -1058,6 +1140,7 @@ describe("stateOf", () => {
       stateOf(record, {
         runner: true,
         group: true,
+        recordOutlivedRunner: true,
         answering: true,
         apply: { _tag: "Applying" },
       }),
@@ -1069,6 +1152,7 @@ describe("stateOf", () => {
       stateOf(record, {
         runner: true,
         group: true,
+        recordOutlivedRunner: true,
         answering: false,
         apply: { _tag: "None" },
       }),

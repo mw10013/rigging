@@ -34,6 +34,15 @@ the file's path as `log`, and `logs` reads it. The folder keeps the last 20 runs
 written at or after `--since` (default: when it began) whose text after the stamp matches, and
 exits 1 when `--timeout` (default 60 s) passes or the run ends first.
 
+The start line names who ran `start`, as `launcher=<pid> (<program>)` and the agent session
+variables in its environment (`T3CODE_THREAD_ID`, `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`,
+`CODEX_THREAD_ID` and a few more), and `record.json` keeps the same as `launcher`. Only the
+program is kept, since a command line can carry secrets. `status` prints `state` as `running`,
+`starting`, `degraded` (alchemy logged a failure), `orphaned` (the runner died and its command
+lives), `killed` or `stopped`. `killed` is a run whose runner and command died without its exit
+line, as SIGKILL, the OOM killer or a reboot leaves it; `diagnostic` names the runner's pid and
+the run, `log` its file, and the next `start` prints the same before it launches.
+
 A server picks its own port. The command writes `{"port": <n>, "url": "<optional>"}` to the
 file that `$RIGGING_ENDPOINT` names. A Vite server does it with the `serverEndpoint()` plugin
 from `core/server-endpoint`.

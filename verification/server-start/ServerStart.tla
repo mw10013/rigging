@@ -36,22 +36,24 @@ VARIABLES
   \* start
   pc, snap, result,
   \* history, for the rules only
-  wasGood, everFailed, everDied
+  wasGood, everFailed, everDied, everCrashed
 
 vars == <<cmd, endpoint, truth, reloads, sidecar, foreign, pipe, logged,
-          runner, record, pc, snap, result, wasGood, everFailed, everDied>>
+          runner, record, pc, snap, result, wasGood, everFailed, everDied,
+          everCrashed>>
 
 noSnap == [rec |-> FALSE, ep |-> FALSE, lis |-> "free", apply |-> "none",
-           runner |-> FALSE, group |-> FALSE, ans |-> FALSE,
+           runner |-> FALSE, group |-> FALSE, kept |-> FALSE, ans |-> FALSE,
            foreignAtLsof |-> FALSE]
 
 (* The pieces of domain.ts the model uses. conformance.ts checks each     *)
 (* against the code on every input the model can give it.                 *)
 
 \* stateOf(record, sighting)
-StateOf(rec, runnerUp, groupUp, ans, apply) ==
+StateOf(rec, runnerUp, groupUp, kept, ans, apply) ==
   IF ~rec THEN "stopped"
-  ELSE IF ~runnerUp THEN (IF groupUp THEN "orphaned" ELSE "stopped")
+  ELSE IF ~runnerUp THEN
+    (IF groupUp THEN "orphaned" ELSE IF kept THEN "killed" ELSE "stopped")
   ELSE IF apply = "failed" THEN "degraded"
   ELSE IF ans /\ apply # "applying" THEN "running"
   ELSE "starting"
@@ -72,6 +74,7 @@ Ghost ==
   /\ wasGood' = (wasGood \/ Good')
   /\ everFailed' = (everFailed \/ truth' = "failed")
   /\ everDied' = (everDied \/ cmd' = "dead" \/ runner' = "dead")
+  /\ everCrashed' = (everCrashed \/ (runner' = "dead" /\ runner \in {"booting", "recorded"}))
 
 Init ==
   /\ cmd = "unborn" /\ endpoint = FALSE /\ truth = "none" /\ reloads = 0
@@ -80,6 +83,7 @@ Init ==
   /\ record = IF StaleRun THEN "stale" ELSE "none"
   /\ pc = "launch" /\ snap = noSnap /\ result = "none"
   /\ wasGood = FALSE /\ everFailed = FALSE /\ everDied = FALSE
+  /\ everCrashed = FALSE
 
 cmdVars == <<cmd, endpoint, truth, reloads, sidecar, foreign, pipe, logged>>
 runVars == <<runner, record>>
@@ -88,7 +92,6 @@ startVars == <<pc, snap, result>>
 ---------------------------------------------------------------------------
 (* start: src/core/server/server.ts `start`                               *)
 
-\* A record whose runner and group are dead reads "stopped"; start removes it.
 StartClearsStale ==
   /\ pc = "launch" /\ record = "stale"
   /\ record' = "none"
@@ -152,6 +155,12 @@ SightChecksRunner ==
 SightChecksGroup ==
   /\ pc = "groupAlive"
   /\ snap' = [snap EXCEPT !.group = snap.rec /\ cmd = "alive"]
+  /\ pc' = "rereadRecord"
+  /\ UNCHANGED <<cmdVars, runVars, result>> /\ Ghost
+
+SightRereadsRecord ==
+  /\ pc = "rereadRecord"
+  /\ snap' = [snap EXCEPT !.kept = snap.rec /\ record = "new"]
   /\ pc' = "fetch"
   /\ UNCHANGED <<cmdVars, runVars, result>> /\ Ghost
 
@@ -165,14 +174,13 @@ SightFetches ==
 
 (* waitAnswering's checks, in order                                       *)
 
-SnapState == StateOf(snap.rec, snap.runner, snap.group, snap.ans, snap.apply)
-\* status JSON's run and port are null when stopped
-SnapLive == SnapState # "stopped"
+SnapState == StateOf(snap.rec, snap.runner, snap.group, snap.kept, snap.ans, snap.apply)
+SnapPublishesPort == SnapState \notin {"stopped", "killed"}
 
 Verdict ==
   IF SnapState = "running" THEN "running"
   ELSE IF SnapState = "degraded" THEN "degraded"
-  ELSE IF snap.lis = "taken" /\ SnapLive /\ snap.ep THEN "portTaken"
+  ELSE IF snap.lis = "taken" /\ SnapPublishesPort /\ snap.ep THEN "portTaken"
   ELSE IF SnapState # "starting" THEN "exited"
   ELSE "wait"
 
@@ -320,7 +328,8 @@ Next ==
   \/ StartClearsStale \/ StartLaunchesRunner \/ StartSeesRecord
   \/ StartRecordTimesOut
   \/ SightReadsRecord \/ SightReadsEndpoint \/ SightAsksWhoListens
-  \/ SightReadsLog \/ SightChecksRunner \/ SightChecksGroup \/ SightFetches
+  \/ SightReadsLog \/ SightChecksRunner \/ SightChecksGroup
+  \/ SightRereadsRecord \/ SightFetches
   \/ StartDecides \/ StartPollsAgain \/ StartTimesOut
   \/ RunnerSpawnsCommand \/ RunnerWritesRecord \/ RunnerRemovesFiles
   \/ RunnerExits \/ RunnerCrashes
@@ -352,6 +361,8 @@ PortTakenMeansStranger == result = "portTaken" => snap.foreignAtLsof
 \* Once the runner has removed the run's files, none of the run's processes
 \* still holds the port (#30).
 RunnerEndsTheRun == runner = "removed" => sidecar # "listening"
+
+KilledMeansCrashed == pc = "decide" /\ SnapState = "killed" => everCrashed
 
 TypeOK ==
   /\ cmd \in {"unborn", "alive", "dead"}
