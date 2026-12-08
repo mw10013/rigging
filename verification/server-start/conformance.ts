@@ -49,25 +49,30 @@ const record = {
   group: 20,
   startedAt: "2026-11-18T00:00:00.000Z",
   command: ["vp", "run", "dev:serve"],
+  launcher: Option.none(),
 } as const;
 
 const stateRows = flags.flatMap((rec) =>
   flags.flatMap((runner) =>
     flags.flatMap((group) =>
-      flags.flatMap((answering) =>
-        ["none", "applying", "done", "failed"].map((apply) => [
-          rec,
-          runner,
-          group,
-          answering,
-          apply,
-          stateOf(rec ? Option.some(record) : Option.none(), {
+      flags.flatMap((recordOutlivedRunner) =>
+        flags.flatMap((answering) =>
+          ["none", "applying", "done", "failed"].map((apply) => [
+            rec,
             runner,
             group,
+            recordOutlivedRunner,
             answering,
-            apply: codeApply(apply),
-          }),
-        ]),
+            apply,
+            stateOf(rec ? Option.some(record) : Option.none(), {
+              runner,
+              group,
+              recordOutlivedRunner,
+              answering,
+              apply: codeApply(apply),
+            }),
+          ]),
+        ),
       ),
     ),
   ),

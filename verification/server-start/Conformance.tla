@@ -10,7 +10,7 @@ Fold(events) ==
   IN f[Len(events)]
 
 StateOfDiffers ==
-  {r \in StateOfRows : StateOf(r[1], r[2], r[3], r[4], r[5]) # r[6]}
+  {r \in StateOfRows : StateOf(r[1], r[2], r[3], r[4], r[5], r[6]) # r[7]}
 ListenerOfDiffers ==
   {r \in ListenerRows : ListenerOf(r[1], r[2], r[3]) # r[4]}
 ApplyAfterDiffers ==
@@ -18,9 +18,9 @@ ApplyAfterDiffers ==
 
 Report(label, rows) == rows = {} \/ (PrintT(<<label, rows>>) /\ FALSE)
 
-ASSUME Cardinality(StateOfRows) = 64 /\ Cardinality(ListenerRows) = 8
+ASSUME Cardinality(StateOfRows) = 128 /\ Cardinality(ListenerRows) = 8
        /\ Cardinality(ApplyRows) = 121
-ASSUME Report("stateOf differs from StateOf (rec, runner, group, answering, apply, code says)", StateOfDiffers)
+ASSUME Report("stateOf differs from StateOf (rec, runner, group, still recorded, answering, apply, code says)", StateOfDiffers)
 ASSUME Report("listenerOf differs from ListenerOf (sidecar, stranger, command alive, code says)", ListenerOfDiffers)
 ASSUME Report("applyOf differs from ApplyAfter (lines, code says)", ApplyAfterDiffers)
 =============================================================================

@@ -21,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import {
+  agentOf,
   type Apply,
   applyOf,
   type Ending,
@@ -28,6 +29,9 @@ import {
   exitMarker,
   files,
   isExitLine,
+  killedDiagnostic,
+  type Launcher,
+  LauncherJson,
   listenerOf,
   type PortListener,
   RUN_LOG_ROLL_AT,
@@ -322,6 +326,9 @@ const commandLine = Effect.fn("Server.commandLine")(function* (pid: number) {
   return text.trim();
 });
 
+const programOf = (pid: number) =>
+  commandLine(pid).pipe(Effect.map((line) => line.split(" ")[0]));
+
 const numbers = (text: string) =>
   text
     .split("\n")
@@ -568,6 +575,7 @@ export const run = Effect.fn("Server.run")(function* (
   name: ServerName,
   runId: RunId,
   note: Option.Option<string>,
+  launcher: Option.Option<Launcher>,
   command: readonly [string, ...string[]],
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -589,7 +597,7 @@ export const run = Effect.fn("Server.run")(function* (
     yield* at(root, runLog({ name, startedAt, run: runId })),
     { name, cap: RUN_LOG_ROLL_AT },
   );
-  yield* log.write([startMarker(name, runId, startedAt, note)]);
+  yield* log.write([startMarker(name, runId, startedAt, note, launcher)]);
 
   const [program, ...args] = command;
   const child = yield* spawner.spawn(
@@ -626,6 +634,7 @@ export const run = Effect.fn("Server.run")(function* (
       group,
       startedAt,
       command,
+      launcher,
     }),
   );
 
@@ -708,20 +717,33 @@ const sight = Effect.fn("Server.sight")(function* (
         onSome: applyOf,
       });
   const seen = Option.isNone(record)
-    ? { runner: false, group: false, answering: false, apply }
+    ? {
+        runner: false,
+        group: false,
+        recordOutlivedRunner: false,
+        answering: false,
+        apply,
+      }
     : {
         apply,
         runner: yield* runnerAlive(record.value),
         group: yield* groupAlive(record.value.group),
+        recordOutlivedRunner: Option.exists(
+          yield* readRecord(root, name),
+          (now) => now.run === record.value.run,
+        ),
         answering:
           listener._tag === "Server" && Option.isSome(endpoint)
             ? yield* answering(endpoint.value.port)
             : false,
       };
   const state = stateOf(record, seen);
-  const live = state !== "stopped";
-  const recorded = live ? Option.getOrUndefined(record) : undefined;
-  const published = live ? Option.getOrUndefined(endpoint) : undefined;
+  const recorded =
+    state === "stopped" ? undefined : Option.getOrUndefined(record);
+  const published =
+    state === "stopped" || state === "killed"
+      ? undefined
+      : Option.getOrUndefined(endpoint);
   const failed =
     state === "degraded" && apply._tag === "Failed" ? apply : undefined;
   const status: StatusJson = {
@@ -735,7 +757,10 @@ const sight = Effect.fn("Server.sight")(function* (
     port: published?.port ?? null,
     url: published?.url ?? null,
     failure: failed?.failure ?? null,
-    diagnostic: failed?.diagnostic ?? null,
+    diagnostic:
+      state === "killed" && recorded !== undefined
+        ? killedDiagnostic(recorded)
+        : (failed?.diagnostic ?? null),
     log: Option.getOrNull(yield* recordedOrNewestRunLog(root, name, record)),
   };
   return { status, listener };
@@ -874,11 +899,20 @@ export const start = Effect.fn("Server.start")(function* (
       );
       yield* stopRecorded(root, name, record.value);
     } else {
+      if (now.state === "killed")
+        yield* Console.error(
+          `warn  ${killedDiagnostic(record.value)}; see ${runLog(record.value)}`,
+        );
       yield* endMarked(record.value.run);
       yield* removeFiles(root, name);
     }
   }
 
+  const launcher: Launcher = {
+    pid: process.ppid,
+    program: yield* programOf(process.ppid),
+    agent: agentOf(process.env),
+  };
   const runId = newRunId();
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const runner = yield* spawner.spawn(
@@ -895,6 +929,8 @@ export const start = Effect.fn("Server.start")(function* (
           onNone: () => [],
           onSome: (text) => ["--note", text],
         }),
+        "--launcher",
+        Schema.encodeSync(LauncherJson)(launcher),
         "--",
         ...command,
       ],

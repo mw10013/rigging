@@ -15,6 +15,34 @@ export type RunId = typeof RunId.Type;
 
 const Pid = Schema.Int.check(Schema.isGreaterThan(0));
 
+const NON_SECRET_AGENT_VARIABLES = [
+  "T3CODE_THREAD_ID",
+  "CLAUDECODE",
+  "CLAUDE_CODE_ENTRYPOINT",
+  "CLAUDE_CODE_SESSION_ID",
+  "CODEX_THREAD_ID",
+  "CODEX_CI",
+  "CODEX_SANDBOX",
+  "CURSOR_AGENT",
+] as const;
+
+export const Launcher = Schema.Struct({
+  pid: Pid,
+  program: Schema.String,
+  agent: Schema.Record(Schema.String, Schema.String),
+});
+export type Launcher = typeof Launcher.Type;
+
+export const LauncherJson = Schema.fromJsonString(Launcher);
+
+export const agentOf = (env: Readonly<Record<string, string | undefined>>) =>
+  Object.fromEntries(
+    NON_SECRET_AGENT_VARIABLES.flatMap((key) => {
+      const value = env[key];
+      return value === undefined ? [] : [[key, value]];
+    }),
+  );
+
 export const ServerRecord = Schema.Struct({
   rigging: Schema.Literal(1),
   name: ServerName,
@@ -23,6 +51,7 @@ export const ServerRecord = Schema.Struct({
   group: Pid,
   startedAt: Schema.String,
   command: Schema.Array(Schema.String),
+  launcher: Schema.OptionFromOptionalKey(Launcher),
 });
 export type ServerRecord = typeof ServerRecord.Type;
 
@@ -104,8 +133,24 @@ export const startMarker = (
   run: RunId,
   at: string,
   note: Option.Option<string>,
+  launcher: Option.Option<Launcher>,
 ) =>
-  [MARKER, name, "start", at, `run=${run}`, ...Option.toArray(note)].join(" ");
+  [
+    MARKER,
+    name,
+    "start",
+    at,
+    `run=${run}`,
+    ...Option.toArray(note),
+    ...Option.match(launcher, {
+      onNone: () => [],
+      onSome: ({ pid, program, agent }) => [
+        `launcher=${String(pid)}`,
+        `(${program})`,
+        ...Object.entries(agent).map(([key, value]) => `${key}=${value}`),
+      ],
+    }),
+  ].join(" ");
 
 export type Ending =
   | { readonly _tag: "Exited"; readonly code: number }
@@ -279,12 +324,14 @@ export const ServerState = Schema.Literals([
   "degraded",
   "stopped",
   "orphaned",
+  "killed",
 ]);
 export type ServerState = typeof ServerState.Type;
 
 export interface Sighting {
   readonly runner: boolean;
   readonly group: boolean;
+  readonly recordOutlivedRunner: boolean;
   readonly answering: boolean;
   readonly apply: Apply;
 }
@@ -294,9 +341,17 @@ export const stateOf = (
   seen: Sighting,
 ): ServerState => {
   if (Option.isNone(record)) return "stopped";
-  if (!seen.runner) return seen.group ? "orphaned" : "stopped";
+  if (!seen.runner)
+    return seen.group
+      ? "orphaned"
+      : seen.recordOutlivedRunner
+        ? "killed"
+        : "stopped";
   if (seen.apply._tag === "Failed") return "degraded";
   return seen.answering && seen.apply._tag !== "Applying"
     ? "running"
     : "starting";
 };
+
+export const killedDiagnostic = (record: ServerRecord) =>
+  `the ${record.name} server's runner (pid ${String(record.pid)}, run ${record.run}) vanished without an exit line; it was likely killed with SIGKILL`;
