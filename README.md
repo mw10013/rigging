@@ -60,9 +60,9 @@ const server = runningServer("e2e", import.meta.dirname);
 export default defineConfig(e2eConfig({ root: import.meta.dirname, server }));
 ```
 
-Each e2e run keeps its results in `.test-results/e2e/<start time>/`, made mode 700, since
-storage state, and traces a config turns on, can hold sessions. `integProject(testStage, test)` replaces the
-preset's fields with `test`'s, except `globalSetup`, which runs after
+Each e2e run keeps its results in `.test-results/e2e/<start time>/`, made mode 700, since its
+storage state and any traces a config turns on can hold sessions. `integProject(testStage, test)`
+replaces the preset's fields with `test`'s, except `globalSetup`, which runs after
 `@mw10013/rigging/cloudflare/integ-setup`.
 
 ## Developing

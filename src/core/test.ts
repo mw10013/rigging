@@ -92,9 +92,10 @@ export type RunningServer = ReturnType<typeof runningServer>;
  * The Playwright base config: specs in `test/e2e/` against the running server `server` (default
  * `e2e`), each run's results kept in `.test-results/e2e/<start time>/`. A config that already
  * called {@link runningServer} passes its result as `server`, so the status is read once. The run
- * directory is readable only by its owner, since storage state, and traces a config turns on, can
- * hold sessions. It holds `results.json`, `report/` (`playwright show-report <dir>/report`) and
- * `results/`, each failed test's error context. `results/.last-run.json` carries over, so `--last-failed` works.
+ * directory is readable only by its owner, since its storage state and any traces a config turns
+ * on can hold sessions. It holds `results.json`, `report/` (`playwright show-report <dir>/report`)
+ * and `results/`, each failed test's error context. `results/.last-run.json` carries over, so
+ * `--last-failed` works.
  * `results.json` is plain text, and the config unsets `NO_COLOR`, which Node warns about beside the
  * `FORCE_COLOR=1` Playwright gives its workers. It runs two workers and records no traces: each
  * worker drives its own Chromium, and Playwright's half the cores, with a trace of every test,
