@@ -51,6 +51,20 @@ The presets in `core/test`, `core/browser-test` and `cloudflare/test` each retur
 object to spread and override. [`fixtures/local`](https://github.com/mw10013/rigging/tree/main/fixtures/local) is a working
 local app on the presets.
 
+`e2eConfig({ root, server, start })` reads the running `server` (default `e2e`) with
+`runningServer`. A config that needs the server too, such as its tunnel `url`, reads it once
+and passes the result as `server`:
+
+```ts
+const server = runningServer("e2e", import.meta.dirname);
+export default defineConfig(e2eConfig({ root: import.meta.dirname, server }));
+```
+
+Each e2e run keeps its results in `.test-results/e2e/<start time>/`, made mode 700, since its
+storage state and any traces a config turns on can hold sessions. `integProject(testStage, test)`
+replaces the preset's fields with `test`'s, except `globalSetup`, which runs after
+`@mw10013/rigging/cloudflare/integ-setup`.
+
 ## Developing
 
 ```sh

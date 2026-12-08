@@ -14,7 +14,7 @@ import type { ProjectTest } from "#rigging/core/test.ts";
  * `ALCHEMY_DEV` at plan, so the test process sets it. `@alchemy.run/test/Vitest` registers its
  * sidecar cleanup after the file's `afterAll` hooks and expects them to run in that order, so hooks
  * run as listed: in Vitest's default reverse order, `destroy` would wait on a closed sidecar.
- * `test` replaces any of the preset's fields.
+ * `test` replaces any of the preset's fields, except `globalSetup`, which runs after the preset's.
  */
 export const integProject = (
   testStage: () => string,
@@ -22,7 +22,6 @@ export const integProject = (
 ): TestProjectInlineConfiguration => ({
   test: {
     name: "integ",
-    globalSetup: ["@mw10013/rigging/cloudflare/integ-setup"],
     include: ["test/integ/**/*.test.ts"],
     env:
       process.env.VITEST === "true"
@@ -34,5 +33,9 @@ export const integProject = (
     fileParallelism: true,
     pool: "forks",
     ...test,
+    globalSetup: [
+      "@mw10013/rigging/cloudflare/integ-setup",
+      ...[test.globalSetup ?? []].flat(),
+    ],
   },
 });

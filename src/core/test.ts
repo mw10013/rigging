@@ -85,11 +85,17 @@ export const runningServer = (
   return { port, url, localURL: `http://localhost:${String(port)}` };
 };
 
+/** What {@link runningServer} returns: the server's port, its published `url`, and `localURL`. */
+export type RunningServer = ReturnType<typeof runningServer>;
+
 /**
  * The Playwright base config: specs in `test/e2e/` against the running server `server` (default
- * `e2e`), each run's results kept in `.test-results/e2e/<start time>/`. That directory holds
- * `results.json`, `report/` (`playwright show-report <dir>/report`) and `results/`, each failed
- * test's error context. `results/.last-run.json` carries over, so `--last-failed` works.
+ * `e2e`), each run's results kept in `.test-results/e2e/<start time>/`. A config that already
+ * called {@link runningServer} passes its result as `server`, so the status is read once. The run
+ * directory is readable only by its owner, since its storage state and any traces a config turns
+ * on can hold sessions. It holds `results.json`, `report/` (`playwright show-report <dir>/report`)
+ * and `results/`, each failed test's error context. `results/.last-run.json` carries over, so
+ * `--last-failed` works.
  * `results.json` is plain text, and the config unsets `NO_COLOR`, which Node warns about beside the
  * `FORCE_COLOR=1` Playwright gives its workers. It runs two workers and records no traces: each
  * worker drives its own Chromium, and Playwright's half the cores, with a trace of every test,
@@ -100,11 +106,10 @@ export const e2eConfig = ({
   root = process.cwd(),
   server = "e2e",
   start,
-}: {
-  readonly root?: string;
-  readonly server?: string;
-  readonly start?: string;
-} = {}) => {
+}: { readonly root?: string } & (
+  | { readonly server?: string; readonly start?: string }
+  | { readonly server: RunningServer; readonly start?: never }
+) = {}) => {
   delete process.env.NO_COLOR;
   const run = testRunDirectory("e2e", ["results/.last-run.json"], root);
   if (process.env.TEST_WORKER_INDEX === undefined)
@@ -125,6 +130,11 @@ export const e2eConfig = ({
     retries: ci ? 2 : 0,
     workers: ci ? 1 : 2,
     reporter,
-    use: { baseURL: runningServer(server, root, start).localURL },
+    use: {
+      baseURL: (typeof server === "string"
+        ? runningServer(server, root, start)
+        : server
+      ).localURL,
+    },
   };
 };

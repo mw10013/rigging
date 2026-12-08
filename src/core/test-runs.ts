@@ -20,10 +20,10 @@ const VARIABLE: Record<TestRunKind, string> = {
 };
 
 /**
- * This run's directory, made on first call. The first call stores it in the environment, so
- * Playwright's workers, which load the config again, get the same one. Each path in `carry`,
- * relative to a run's directory, is copied from the last run into this one: Playwright's
- * `results/.last-run.json`, which `--last-failed` reads.
+ * This run's directory, made on first call and readable only by its owner. The first call stores
+ * it in the environment, so Playwright's workers, which load the config again, get the same one.
+ * Each path in `carry`, relative to a run's directory, is copied from the last run into this one:
+ * Playwright's `results/.last-run.json`, which `--last-failed` reads.
  */
 export const testRunDirectory = (
   kind: TestRunKind,
@@ -40,7 +40,7 @@ export const testRunDirectory = (
   let directory = path.join(runs, stamp);
   for (let n = 2; fs.existsSync(directory); n++)
     directory = path.join(runs, `${stamp}-${String(n)}`);
-  fs.mkdirSync(directory, { recursive: true });
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const latest = path.join(runs, "latest");
   for (const file of carry)
     if (fs.existsSync(path.join(latest, file))) {
