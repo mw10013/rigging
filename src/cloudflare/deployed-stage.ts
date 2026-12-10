@@ -7,11 +7,16 @@ import * as Argument from "effect/cli/Argument";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
+import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Function from "effect/Function";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -474,44 +479,85 @@ const ensureBuild = Effect.fn("DeployedStage.ensureBuild")(function* (
   return after.config.value;
 });
 
+const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+
+const CloudflareFailure = Schema.Struct({
+  errors: Schema.Array(
+    Schema.Struct({ code: Schema.Number, message: Schema.String }),
+  ),
+});
+
+const cloudflareEnv = <A>(config: Config.Config<A>, name: string) =>
+  config.pipe(
+    Effect.mapError(
+      () =>
+        new StageError({
+          message: `${name} is not set; up writes the build configuration's variables through the Cloudflare API with CLOUDFLARE_API_TOKEN, a user API token, on CLOUDFLARE_ACCOUNT_ID`,
+        }),
+    ),
+  );
+
+/**
+ * Writes the variables through the API, not `cf`: `cf` takes `--body` only as an argument, which
+ * would put the secrets in the process list. The request is a PATCH, and a variable set to `null`
+ * is deleted.
+ */
 const syncVariables = Effect.fn("DeployedStage.syncVariables")(function* (
   tag: string,
   variables: readonly StageVariable[],
   existing: Variables,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const failed = () =>
-    new StageError({ message: "cannot write the variables' request body" });
-  const directory = yield* fs
-    .makeTempDirectoryScoped({ prefix: "rigging-stage-" })
-    .pipe(Effect.mapError(failed));
-  const body = path.join(directory, "variables.json");
+  const token = yield* cloudflareEnv(
+    Config.Redacted("CLOUDFLARE_API_TOKEN"),
+    "CLOUDFLARE_API_TOKEN",
+  );
+  const account = yield* cloudflareEnv(
+    Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID"),
+    "CLOUDFLARE_ACCOUNT_ID",
+  );
   const stale = staleVariables(variables, existing);
-  yield* fs
-    .writeFileString(
-      body,
-      JSON.stringify({
+  const unreachable = () =>
+    new StageError({
+      message:
+        "cannot write the build configuration's variables: the Cloudflare API is unreachable",
+    });
+  const response = yield* HttpClient.execute(
+    HttpClientRequest.patch(
+      `${CLOUDFLARE_API}/accounts/${account}/builds/workers/${tag}`,
+    ).pipe(
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.bodyJsonUnsafe({
         production_settings: {
           environment_variables: {
             ...Record.fromIterableWith(variables, ({ name, value, secret }) => [
               name,
               { value: Redacted.value(value), is_secret: secret },
             ]),
-            // Builds deletes a variable set to `null`.
             ...Record.fromIterableWith(stale, (name) => [name, null]),
           },
         },
       }),
-      { mode: 0o600 },
-    )
-    .pipe(Effect.mapError(failed));
-  yield* cf(["builds", "workers", "edit", tag, "--body", `@${body}`]);
+    ),
+  ).pipe(Effect.mapError(unreachable));
+  if (response.status < 200 || response.status >= 300) {
+    const errors = yield* HttpClientResponse.schemaBodyJson(CloudflareFailure)(
+      response,
+    ).pipe(
+      Effect.map(({ errors }) =>
+        errors.map(({ code, message }) => `[${String(code)}] ${message}`),
+      ),
+      Effect.orElseSucceed(() => []),
+    );
+    return yield* new StageError({
+      message: `cannot write the build configuration's variables: the Cloudflare API answered ${String(response.status)}${errors.length > 0 ? ` ${errors.join("; ")}` : ""}`,
+    });
+  }
   yield* Console.error(
     `stage: set ${variables.map(({ name }) => name).join(", ")}`,
   );
   if (stale.length > 0)
     yield* Console.error(`stage: deleted ${stale.join(", ")}`);
-}, Effect.scoped);
+});
 
 const requireBranchCheckout = Effect.fn("DeployedStage.requireBranchCheckout")(
   function* (stage: Deployed) {
@@ -868,7 +914,10 @@ const upCommand = Command.make(
     up(stage, {
       dryRun,
       confirmed: Option.contains(confirm, "production"),
-    }).pipe(Effect.mapError(toUserError)),
+    }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.mapError(toUserError),
+    ),
 ).pipe(
   Command.withDescription(
     "Make the stage match .env.<stage>: the Website (a first deploy from this checkout, clean and at the stage's branch on origin, when it has none), its canonical build configuration, the configuration's variables, and a build of the stage's branch.",
@@ -909,7 +958,7 @@ const resetCommand = Command.make(
   },
   ({ stage, confirm }) =>
     (confirm === stage
-      ? reset(stage)
+      ? reset(stage).pipe(Effect.provide(FetchHttpClient.layer))
       : Effect.fail(
           new StageError({
             message: `--confirm must repeat the stage, ${stage}`,
