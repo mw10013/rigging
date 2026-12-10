@@ -7,11 +7,13 @@ import { pathToFileURL } from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as Cause from "effect/Cause";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -386,10 +388,7 @@ case "$*" in
   "builds workers get "*)
     if [ -f "$DEVKIT_FAKES/config.json" ]; then cat "$DEVKIT_FAKES/config.json"
     else cat "$DEVKIT_FAKES/config.err" >&2; exit 1; fi ;;
-  "builds workers edit "*) case "$6" in
-    @*) cp "\${6#@}" "$DEVKIT_FAKES/update.json" ;;
-    *) printf '%s' "$6" > "$DEVKIT_FAKES/settings.json" ;;
-  esac ;;
+  "builds workers edit "*) printf '%s' "$6" > "$DEVKIT_FAKES/settings.json" ;;
   "builds tokens list") cat "$DEVKIT_FAKES/tokens.json" ;;
   "builds create "*)
     echo "$*" > "$DEVKIT_FAKES/build.args"
@@ -571,17 +570,51 @@ describe("up", () => {
     path.join(workspace, "node_modules/effect/dist/Schema.js"),
   ).href;
   let root = "";
+  let requests: {
+    readonly method: string;
+    readonly url: string;
+    readonly authorization: string | null;
+    readonly body: unknown;
+  }[] = [];
+  let answer = () => Response.json({ success: true, errors: [] });
+  let env: Record<string, string> = {};
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    requests.push({
+      method: request.method,
+      url: request.url,
+      authorization: request.headers.get("authorization"),
+      body: await request.json(),
+    });
+    return answer();
+  };
   const stageEnv = (source: string) => {
     fs.writeFileSync(path.join(root, "stacks/stage-env.ts"), source);
   };
   const run = () =>
     Effect.runPromiseExit(
       up("staging", { dryRun: false, confirmed: false }).pipe(
+        Effect.provide(FetchHttpClient.layer),
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
         Effect.provide(NodeServices.layer),
       ),
     );
+  const FIELDS = `import * as Schema from ${JSON.stringify(schemaModule)};
+export default Schema.Struct({
+  API_KEY: Schema.NonEmptyString,
+  API_SECRET: Schema.Redacted(Schema.String),
+  CONTROL_TOKEN: Schema.optional(Schema.Redacted(Schema.String)),
+});
+`;
 
   beforeEach(() => {
+    requests = [];
+    answer = () => Response.json({ success: true, errors: [] });
+    env = {
+      CLOUDFLARE_API_TOKEN: "api-token",
+      CLOUDFLARE_ACCOUNT_ID: "account-1",
+    };
     root = fs.mkdtempSync(path.join(os.tmpdir(), "rigging-app-"));
     fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name }));
     fs.mkdirSync(path.join(root, "stacks"));
@@ -617,28 +650,55 @@ describe("up", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("sets the file's variables on the build configuration, deletes the ones it lacks, and builds", async () => {
-    stageEnv(
-      `import * as Schema from ${JSON.stringify(schemaModule)};
-export default Schema.Struct({
-  API_KEY: Schema.NonEmptyString,
-  API_SECRET: Schema.Redacted(Schema.String),
-  CONTROL_TOKEN: Schema.optional(Schema.Redacted(Schema.String)),
-});
-`,
-    );
+  it("sets the file's variables on the build configuration through the API, deletes the ones it lacks, and builds", async () => {
+    stageEnv(FIELDS);
     const result = await run();
     expect(failureOf(result)).toBe("");
-    expect(JSON.parse(read("update.json"))).toStrictEqual({
-      production_settings: {
-        environment_variables: {
-          API_KEY: { value: "key", is_secret: false },
-          API_SECRET: { value: SECRET, is_secret: true },
-          OLD: null,
+    expect(requests).toStrictEqual([
+      {
+        method: "PATCH",
+        url: "https://api.cloudflare.com/client/v4/accounts/account-1/builds/workers/tag-old",
+        authorization: "Bearer api-token",
+        body: {
+          production_settings: {
+            environment_variables: {
+              API_KEY: { value: "key", is_secret: false },
+              API_SECRET: { value: SECRET, is_secret: true },
+              OLD: null,
+            },
+          },
         },
       },
-    });
+    ]);
     expect(read("build.args")).toBe("builds create tag-old --branch main\n");
+  });
+
+  it("names Cloudflare's error, never a value, and builds nothing when the API refuses the variables", async () => {
+    stageEnv(FIELDS);
+    answer = () =>
+      Response.json(
+        {
+          success: false,
+          errors: [{ code: 10_000, message: "Authentication error" }],
+        },
+        { status: 403 },
+      );
+    const message = failureOf(await run());
+    expect(message).toContain(
+      "the Cloudflare API answered 403 [10000] Authentication error",
+    );
+    expect(message).not.toContain(SECRET);
+    expect(message).not.toContain("api-token");
+    expect(read("build.args")).toBe("");
+  });
+
+  it("names a missing CLOUDFLARE_ACCOUNT_ID before any request", async () => {
+    stageEnv(FIELDS);
+    env = { CLOUDFLARE_API_TOKEN: "api-token" };
+    expect(failureOf(await run())).toContain(
+      "CLOUDFLARE_ACCOUNT_ID is not set",
+    );
+    expect(requests).toStrictEqual([]);
   });
 
   it("writes the build watch path excludes package.json declares", async () => {
@@ -649,15 +709,7 @@ export default Schema.Struct({
         rigging: { buildPathExcludes: ["main.journal", "years/*"] },
       }),
     );
-    stageEnv(
-      `import * as Schema from ${JSON.stringify(schemaModule)};
-export default Schema.Struct({
-  API_KEY: Schema.NonEmptyString,
-  API_SECRET: Schema.Redacted(Schema.String),
-  CONTROL_TOKEN: Schema.optional(Schema.Redacted(Schema.String)),
-});
-`,
-    );
+    stageEnv(FIELDS);
     // The fake keeps serving the old configuration, so up reports it still drifts after the update.
     expect(failureOf(await run())).toContain("update path_excludes");
     expect(JSON.parse(read("settings.json"))).toMatchObject({
@@ -670,7 +722,7 @@ export default Schema.Struct({
     expect(failureOf(await run())).toContain(
       "must export a Schema.Struct of the stage's fields as its default",
     );
-    expect(read("update.json")).toBe("");
+    expect(requests).toStrictEqual([]);
   });
 
   it("refuses a stage-env module whose default is a schema but no Struct", async () => {
