@@ -16,6 +16,11 @@ export interface App {
   readonly root: string;
   /** `package.json`'s `name`: the app's Alchemy stack and the prefix of its deployed Workers. */
   readonly name: string;
+  /**
+   * `package.json`'s `rigging.buildPathExcludes`, default `[]`: the deployed stages' Workers Builds
+   * watch path excludes. A push that changes only files these match does not build.
+   */
+  readonly buildPathExcludes: readonly string[];
 }
 
 export class NoAppError extends Schema.TaggedError<NoAppError>()("NoAppError", {
@@ -27,7 +32,16 @@ export class NoAppError extends Schema.TaggedError<NoAppError>()("NoAppError", {
 }
 
 const decodeManifest = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ name: Schema.String })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      name: Schema.String,
+      rigging: Schema.optionalKey(
+        Schema.Struct({
+          buildPathExcludes: Schema.optionalKey(Schema.Array(Schema.String)),
+        }),
+      ),
+    }),
+  ),
 );
 
 /**
@@ -46,11 +60,14 @@ export const app = (directory: string = process.cwd()): App => {
   let candidate = path.resolve(directory);
   for (;;) {
     const manifest = path.join(candidate, "package.json");
-    if (existsSync(manifest))
+    if (existsSync(manifest)) {
+      const { name, rigging } = decodeManifest(readFileSync(manifest, "utf8"));
       return {
         root: candidate,
-        name: decodeManifest(readFileSync(manifest, "utf8")).name,
+        name,
+        buildPathExcludes: rigging?.buildPathExcludes ?? [],
       };
+    }
     const parent = path.dirname(candidate);
     if (existsSync(path.join(candidate, ".git")) || parent === candidate)
       throw new NoAppError({ directory });

@@ -82,7 +82,12 @@ export const BuildConfig = Schema.Struct({
 });
 export type BuildConfig = typeof BuildConfig.Type;
 
-export const canonicalBuild = (stage: Deployed, buildTokenUuid: string) => ({
+/** Builds drops the paths `pathExcludes` matches before it matches includes, and builds a push of no files, 3000+ files or 20+ commits regardless. */
+export const canonicalBuild = (
+  stage: Deployed,
+  buildTokenUuid: string,
+  pathExcludes: readonly string[],
+) => ({
   branch: branchOf(stage),
   previews_enabled: false,
   production_settings: {
@@ -91,7 +96,7 @@ export const canonicalBuild = (stage: Deployed, buildTokenUuid: string) => ({
     deploy_command: `pnpm exec vp run deploy:${stage}`,
     root_directory: "/",
     path_includes: ["*"],
-    path_excludes: [],
+    path_excludes: pathExcludes,
     build_caching_enabled: false,
   },
 });
@@ -374,7 +379,11 @@ const readPlan = Effect.fn("DeployedStage.readPlan")(function* (
   stage: Deployed,
   tag: Option.Option<string>,
 ) {
-  const canonical = canonicalBuild(stage, yield* sharedBuildToken());
+  const canonical = canonicalBuild(
+    stage,
+    yield* sharedBuildToken(),
+    app().buildPathExcludes,
+  );
   const repo = yield* githubRepo();
   const config = Option.isSome(tag)
     ? yield* readBuildConfig(tag.value)
