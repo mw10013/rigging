@@ -386,7 +386,7 @@ case "$*" in
   "builds workers get "*)
     if [ -f "$DEVKIT_FAKES/config.json" ]; then cat "$DEVKIT_FAKES/config.json"
     else cat "$DEVKIT_FAKES/config.err" >&2; exit 1; fi ;;
-  "builds workers update "*) case "$6" in
+  "builds workers edit "*) case "$6" in
     @*) cp "\${6#@}" "$DEVKIT_FAKES/update.json" ;;
     *) printf '%s' "$6" > "$DEVKIT_FAKES/settings.json" ;;
   esac ;;

@@ -441,7 +441,7 @@ const ensureBuild = Effect.fn("DeployedStage.ensureBuild")(function* (
         return cf([
           "builds",
           "workers",
-          "update",
+          "edit",
           tag,
           "--body",
           JSON.stringify({
@@ -505,7 +505,7 @@ const syncVariables = Effect.fn("DeployedStage.syncVariables")(function* (
       { mode: 0o600 },
     )
     .pipe(Effect.mapError(failed));
-  yield* cf(["builds", "workers", "update", tag, "--body", `@${body}`]);
+  yield* cf(["builds", "workers", "edit", tag, "--body", `@${body}`]);
   yield* Console.error(
     `stage: set ${variables.map(({ name }) => name).join(", ")}`,
   );
