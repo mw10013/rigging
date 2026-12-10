@@ -55,6 +55,18 @@ needs no `--stage`. `destroy` stops the server and runs `alchemy destroy --stage
 it succeeds when nothing is left to destroy, so it is safe to rerun. `test` stages belong to the
 integ files, which deploy and destroy their own.
 
+`rigging stage up` gives each deployed stage's Workers Builds configuration one canonical shape,
+and `check` reports any drift from it. Builds watches every path. An app whose repository holds
+files that never change its Worker lists them in its `package.json`, and a push that changes
+only those files does not build either stage:
+
+```json
+{ "rigging": { "buildPathExcludes": ["main.journal", "years/*"] } }
+```
+
+A rule is a path, with `*` only at its start or end. Builds still builds a push of no files, or
+of 3000 or more files or 20 or more commits. A changed list applies at the next `up`.
+
 ## Testing
 
 The presets in `core/test`, `core/browser-test` and `cloudflare/test` each return a plain config

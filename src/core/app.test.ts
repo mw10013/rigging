@@ -33,6 +33,7 @@ describe("app", () => {
     expect(app(path.join(repository, "apps/web"))).toEqual({
       root: path.join(repository, "apps/web"),
       name: "web",
+      buildPathExcludes: [],
     });
   });
 
@@ -40,11 +41,29 @@ describe("app", () => {
     expect(app(path.join(repository, "apps/web/src/deep"))).toEqual({
       root: path.join(repository, "apps/web"),
       name: "web",
+      buildPathExcludes: [],
     });
     expect(app(path.join(repository, "docs"))).toEqual({
       root: repository,
       name: "monorepo",
+      buildPathExcludes: [],
     });
+  });
+
+  it("reads the build watch path excludes from package.json's rigging field", () => {
+    const directory = path.join(scratch, "excluding");
+    fs.mkdirSync(path.join(directory, ".git"), { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, "package.json"),
+      JSON.stringify({
+        name: "books",
+        rigging: { buildPathExcludes: ["main.journal", "years/*"] },
+      }),
+    );
+    expect(app(directory).buildPathExcludes).toStrictEqual([
+      "main.journal",
+      "years/*",
+    ]);
   });
 
   it("defaults to the working directory", () => {

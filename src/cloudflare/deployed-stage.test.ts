@@ -68,7 +68,7 @@ const configFor = (
 
 describe("canonicalBuild", () => {
   it("builds the stage's branch with previews off and deploys through the stage's script", () => {
-    expect(canonicalBuild("staging", TOKEN)).toStrictEqual({
+    expect(canonicalBuild("staging", TOKEN, [])).toStrictEqual({
       branch: "main",
       previews_enabled: false,
       production_settings: {
@@ -81,12 +81,19 @@ describe("canonicalBuild", () => {
         build_caching_enabled: false,
       },
     });
-    expect(canonicalBuild("production", TOKEN).branch).toBe("production");
+    expect(canonicalBuild("production", TOKEN, []).branch).toBe("production");
+  });
+
+  it("excludes the app's build watch paths", () => {
+    expect(
+      canonicalBuild("staging", TOKEN, ["main.journal", "years/*"])
+        .production_settings.path_excludes,
+    ).toStrictEqual(["main.journal", "years/*"]);
   });
 });
 
 describe("buildDrift", () => {
-  const canonical = canonicalBuild("production", TOKEN);
+  const canonical = canonicalBuild("production", TOKEN, []);
 
   it("is empty for a canonical configuration, whatever its variables", () => {
     expect(
@@ -124,10 +131,21 @@ describe("buildDrift", () => {
       "previews_enabled",
     ]);
   });
+
+  it("names path_excludes when the configuration's excludes differ from the app's", () => {
+    const excluding = canonicalBuild("production", TOKEN, ["years/*"]);
+    expect(buildDrift(configFor(canonical), excluding)).toStrictEqual([
+      "path_excludes",
+    ]);
+    expect(buildDrift(configFor(excluding), canonical)).toStrictEqual([
+      "path_excludes",
+    ]);
+    expect(buildDrift(configFor(excluding), excluding)).toStrictEqual([]);
+  });
 });
 
 describe("buildPlan", () => {
-  const canonical = canonicalBuild("production", TOKEN);
+  const canonical = canonicalBuild("production", TOKEN, []);
 
   it("creates the configuration when the Website has none", () => {
     expect(buildPlan(canonical, "baton", Option.none())).toStrictEqual([
@@ -368,7 +386,10 @@ case "$*" in
   "builds workers get "*)
     if [ -f "$DEVKIT_FAKES/config.json" ]; then cat "$DEVKIT_FAKES/config.json"
     else cat "$DEVKIT_FAKES/config.err" >&2; exit 1; fi ;;
-  "builds workers update "*) cp "\${6#@}" "$DEVKIT_FAKES/update.json" ;;
+  "builds workers update "*) case "$6" in
+    @*) cp "\${6#@}" "$DEVKIT_FAKES/update.json" ;;
+    *) printf '%s' "$6" > "$DEVKIT_FAKES/settings.json" ;;
+  esac ;;
   "builds tokens list") cat "$DEVKIT_FAKES/tokens.json" ;;
   "builds create "*)
     echo "$*" > "$DEVKIT_FAKES/build.args"
@@ -441,7 +462,7 @@ describe("readBuildConfig", () => {
     Effect.runPromiseExit(
       readBuildConfig("tag-old").pipe(Effect.provide(NodeServices.layer)),
     );
-  const canonical = canonicalBuild("staging", TOKEN);
+  const canonical = canonicalBuild("staging", TOKEN, []);
 
   it("reads the Worker's configuration", async () => {
     const config = configFor(canonical, {
@@ -579,7 +600,7 @@ describe("up", () => {
     fs.writeFileSync(
       fake("config.json"),
       JSON.stringify(
-        configFor(canonicalBuild("staging", TOKEN), {
+        configFor(canonicalBuild("staging", TOKEN, []), {
           production_settings: {
             environment_variables: {
               API_KEY: { is_secret: false },
@@ -618,6 +639,30 @@ export default Schema.Struct({
       },
     });
     expect(read("build.args")).toBe("builds create tag-old --branch main\n");
+  });
+
+  it("writes the build watch path excludes package.json declares", async () => {
+    fs.writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        name,
+        rigging: { buildPathExcludes: ["main.journal", "years/*"] },
+      }),
+    );
+    stageEnv(
+      `import * as Schema from ${JSON.stringify(schemaModule)};
+export default Schema.Struct({
+  API_KEY: Schema.NonEmptyString,
+  API_SECRET: Schema.Redacted(Schema.String),
+  CONTROL_TOKEN: Schema.optional(Schema.Redacted(Schema.String)),
+});
+`,
+    );
+    // The fake keeps serving the old configuration, so up reports it still drifts after the update.
+    expect(failureOf(await run())).toContain("update path_excludes");
+    expect(JSON.parse(read("settings.json"))).toMatchObject({
+      production_settings: { path_excludes: ["main.journal", "years/*"] },
+    });
   });
 
   it("refuses a stage-env module without a default export", async () => {
