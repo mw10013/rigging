@@ -385,7 +385,7 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
       message: `${destination} is unmanaged; refusing to replace it`,
     });
   }
-  if (Option.isSome(snapshot))
+  if (Option.isSome(snapshot) && snapshot.value.version !== project.version)
     yield* requireSnapshotUnused(
       project.root,
       snapshot.value.version,
