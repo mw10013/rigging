@@ -253,12 +253,6 @@ export const runningBuild = (inventory: Inventory): Option.Option<Build> =>
     Option.filter(latestBuild, ({ status }) => status !== "stopped"),
   );
 
-export const deletesBuildConfiguration = (inventory: Inventory) =>
-  Option.exists(
-    inventory.website,
-    ({ buildConfiguration }) => buildConfiguration,
-  );
-
 export const destroySteps = (inventory: Inventory): readonly string[] => [
   ...Option.toArray(
     Option.filter(
@@ -270,7 +264,7 @@ export const destroySteps = (inventory: Inventory): readonly string[] => [
   ),
   ...(inventory.rows.length > 0
     ? [
-        `alchemy destroy --stage ${inventory.stage}, which deletes the ${String(inventory.resources.length)} resources above and their ${String(inventory.rows.length)} state rows`,
+        `alchemy destroy --stage ${inventory.stage}, which deletes the ${String(inventory.resources.length)} resources above and the stage's ${String(inventory.rows.length)} state rows`,
       ]
     : []),
   "check that no state row, Worker, D1, Durable Object namespace, Builds configuration or custom domain above is left",

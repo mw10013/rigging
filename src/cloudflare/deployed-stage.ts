@@ -46,6 +46,23 @@ import {
   type StageRun,
   workerNameOf,
 } from "./stage.ts";
+import {
+  confirmationRefusal,
+  type CustomDomain,
+  describeInventory,
+  describeLeftover,
+  destroySteps,
+  type DurableObjectNamespace,
+  type Inventory,
+  leftovers,
+  type Observed,
+  ownedBy,
+  resourceOf,
+  runningBuild,
+  StateRow,
+  type Website,
+  workerNamesOf,
+} from "./teardown.ts";
 
 class StageError extends Schema.TaggedError<StageError>()("StageError", {
   message: Schema.String,
@@ -885,12 +902,229 @@ export const check = Effect.fn("DeployedStage.check")(function* (
   );
 });
 
+/**
+ * Runs `alchemy state` on the Cloudflare store, read only. `--no-input` makes a prompt, such as an
+ * offer to upgrade the store, fail instead of waiting. `--log-level none` leaves stdout the answer
+ * alone. `state cat` prints a row's secrets decrypted, so stdout never reaches an error or the
+ * console.
+ */
+const alchemyState = Effect.fn("DeployedStage.alchemyState")(function* (
+  args: readonly string[],
+) {
+  const { stdout, stderr, exitCode } = yield* capture(
+    ChildProcess.make(
+      "alchemy",
+      [
+        "state",
+        ...args,
+        "--backend",
+        "cloudflare",
+        "--no-input",
+        "--log-level",
+        "none",
+      ],
+      { cwd: app().root, stdin: "ignore" },
+    ),
+  ).pipe(
+    Effect.mapError(
+      () => new StageError({ message: "cannot run alchemy state" }),
+    ),
+  );
+  if (exitCode !== ChildProcessSpawner.ExitCode(0))
+    return yield* new StageError({
+      message: `alchemy state ${args.join(" ")} exited ${String(exitCode)}: ${stderr.trim()}`,
+    });
+  return stdout;
+});
+
+const readStateRows = (stage: Deployed) =>
+  alchemyState(["ls", `${app().name}/${stage}`, "-r"]).pipe(
+    Effect.map((stdout) =>
+      stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== ""),
+    ),
+    Effect.catchIf(
+      (error) => error.message.includes("path does not exist"),
+      () => Effect.succeed([]),
+    ),
+  );
+
+const readResource = (row: string) =>
+  alchemyState(["cat", row]).pipe(
+    Effect.flatMap(decodeJson(StateRow, `alchemy state cat ${row}`)),
+    Effect.map(resourceOf),
+  );
+
+const listDurableObjectNamespaces = cf([
+  "durable-objects",
+  "namespaces",
+  "list",
+]).pipe(
+  Effect.flatMap(
+    decodeJson(
+      Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          script: Schema.optional(Schema.NullOr(Schema.String)),
+        }),
+      ),
+      "cf durable-objects namespaces list",
+    ),
+  ),
+  Effect.map(
+    Array.map(({ name, script }): DurableObjectNamespace => ({
+      name,
+      script: script ?? null,
+    })),
+  ),
+);
+
+const listCustomDomains = cloudflareApi(
+  "read the Workers custom domains",
+  (api) => HttpClientRequest.get(`${api}/workers/domains`),
+).pipe(
+  Effect.flatMap(
+    HttpClientResponse.schemaBodyJson(
+      Schema.Struct({
+        result: Schema.Array(
+          Schema.Struct({ hostname: Schema.String, service: Schema.String }),
+        ),
+      }),
+    ),
+  ),
+  Effect.map(({ result }): readonly CustomDomain[] => result),
+  Effect.mapError(
+    (error) =>
+      new StageError({
+        message: Predicate.isTagged(error, "StageError")
+          ? error.message
+          : "unexpected answer from the Workers custom domains API",
+      }),
+  ),
+);
+
+/** `cf` exits 1 with error 7404, a 404, when the account has no such database. */
+const databaseExists = (id: string) =>
+  runCommand("cf", ["d1", "get", id]).pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      (error) =>
+        error.message.includes("7404") ||
+        error.message.includes("404 Not Found"),
+      () => Effect.succeed(false),
+    ),
+    Effect.mapError((error) => new StageError({ message: error.message })),
+  );
+
+const readInventory = Effect.fn("DeployedStage.readInventory")(function* (
+  stage: Deployed,
+) {
+  const rows = yield* readStateRows(stage);
+  const output = `${app().name}/${stage}/output`;
+  const resources = yield* Effect.forEach(
+    rows.filter((row) => row !== output),
+    readResource,
+  );
+  const tag = yield* findTag(websiteOf(stage));
+  const website = Option.isSome(tag)
+    ? Option.some<Website>({
+        name: websiteOf(stage),
+        tag: tag.value,
+        buildConfiguration: Option.isSome(yield* readBuildConfig(tag.value)),
+        latestBuild: Array.head(yield* listBuilds(tag.value, 1)),
+      })
+    : Option.none<Website>();
+  const inventory: Inventory = {
+    stage,
+    rows,
+    resources,
+    durableObjectNamespaces: [],
+    website,
+  };
+  const owned = ownedBy(workerNamesOf(inventory));
+  return {
+    ...inventory,
+    durableObjectNamespaces: (yield* listDurableObjectNamespaces)
+      .filter(owned)
+      .map(({ name }) => name),
+  };
+});
+
+const observe = Effect.fn("DeployedStage.observe")(function* (
+  inventory: Inventory,
+) {
+  const databases = inventory.resources.flatMap((resource) =>
+    resource._tag === "Database" ? [resource.id] : [],
+  );
+  return {
+    rows: yield* readStateRows(inventory.stage),
+    workers: yield* Effect.filter(workerNamesOf(inventory), (name) =>
+      Effect.map(findTag(name), Option.isSome),
+    ),
+    databases: yield* Effect.filter(databases, databaseExists),
+    durableObjectNamespaces: yield* listDurableObjectNamespaces,
+    buildConfiguration: Option.isSome(inventory.website)
+      ? Option.isSome(yield* readBuildConfig(inventory.website.value.tag))
+      : false,
+    customDomains: yield* listCustomDomains,
+  } satisfies Observed;
+});
+
+/**
+ * Tears the stage down from what Alchemy's state and Cloudflare hold now, so a rerun after any
+ * failure converges: the Website's Builds configuration first, so no build deploys into the
+ * destroy, then every resource in the state, then an audit that nothing is left. Never runs the
+ * stack's program, so it needs no checkout of the stage's branch and no `.env.<stage>`.
+ */
+export const destroy = Effect.fn("DeployedStage.destroy")(function* (
+  stage: Deployed,
+  options: {
+    readonly dryRun: boolean;
+    readonly run: Extract<StageRun, "destroy" | "reset">;
+  },
+) {
+  const inventory = yield* readInventory(stage);
+  yield* Console.log(describeInventory(inventory));
+  const running = runningBuild(inventory);
+  if (Option.isSome(running))
+    return yield* new StageError({
+      message: `build ${running.value.build_uuid} of ${websiteOf(stage)} is ${running.value.status}; wait for it to stop (cf builds logs get ${running.value.build_uuid}), then rerun`,
+    });
+  if (options.dryRun) {
+    yield* Console.log(
+      `${stage}: destroy would\n${destroySteps(inventory)
+        .map((step) => `  - ${step}`)
+        .join("\n")}`,
+    );
+    return;
+  }
+  if (
+    Option.isSome(inventory.website) &&
+    inventory.website.value.buildConfiguration
+  ) {
+    yield* deleteBuildConfig(inventory.website.value.tag);
+    yield* Console.error(
+      `stage: deleted the Builds configuration on tag ${inventory.website.value.tag}`,
+    );
+  }
+  if (inventory.rows.length > 0)
+    yield* alchemy(["destroy", "--stage", stage, "--yes"], options.run);
+  const left = leftovers(inventory, yield* observe(inventory));
+  if (left.length > 0)
+    return yield* new StageError({
+      message: `${stage}: the destroy left ${left.map(describeLeftover).join("; ")}; rerun to retry`,
+    });
+  yield* Console.log(`${stage}: nothing left`);
+});
+
 const reset = Effect.fn("DeployedStage.reset")(function* (
   stage: ResettableDeployed,
 ) {
   yield* readStageFile(stage);
   yield* requireBranchCheckout(stage);
-  yield* alchemy(["destroy", "--stage", stage, "--yes"], "reset");
+  yield* destroy(stage, { dryRun: false, run: "reset" });
   yield* up(stage, { dryRun: false, confirmed: false });
 });
 
@@ -975,9 +1209,45 @@ const resetCommand = Command.make(
   ),
 );
 
+const destroyCommand = Command.make(
+  "destroy",
+  {
+    stage: stageArgument,
+    confirm: Flag.String("confirm").pipe(
+      Flag.withDescription(
+        "The stage's Website Worker name, <app>-website-<stage>, to confirm the stage and its data are to be deleted",
+      ),
+    ),
+    dryRun: Flag.Boolean("dry-run").pipe(
+      Flag.withDescription(
+        "Read and print what the stage holds and what destroy would do, names only",
+      ),
+      Flag.withDefault(false),
+    ),
+  },
+  ({ stage, confirm, dryRun }) =>
+    Option.match(confirmationRefusal(app().name, stage, confirm), {
+      onSome: (message) => Effect.fail(new StageError({ message })),
+      onNone: () =>
+        destroy(stage, { dryRun, run: "destroy" }).pipe(
+          Effect.provide(FetchHttpClient.layer),
+        ),
+    }).pipe(Effect.mapError(toUserError)),
+).pipe(
+  Command.withDescription(
+    "Destroy a deployed stage, production included, with its D1 and Durable Object data: delete the Website's build configuration, run alchemy destroy, then fail naming anything left. Rerun to converge.",
+  ),
+);
+
 export const command = Command.make("stage").pipe(
   Command.withDescription(
-    "Set up, check, wait on and reset staging and production's Workers Builds deploys.",
+    "Set up, check, wait on, reset and destroy staging and production's Workers Builds deploys.",
   ),
-  Command.withSubcommands([upCommand, checkCommand, waitCommand, resetCommand]),
+  Command.withSubcommands([
+    upCommand,
+    checkCommand,
+    waitCommand,
+    resetCommand,
+    destroyCommand,
+  ]),
 );

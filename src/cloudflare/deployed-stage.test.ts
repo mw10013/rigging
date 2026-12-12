@@ -34,6 +34,7 @@ import {
   buildDrift,
   buildPlan,
   canonicalBuild,
+  destroy,
   ensureWebsite,
   readBuildConfig,
   replacesWebsite,
@@ -400,6 +401,10 @@ case "$*" in
     echo 'result_info: {"page":1}' >&2
     if [ -f "$DEVKIT_FAKES/builds.$n.json" ]; then cat "$DEVKIT_FAKES/builds.$n.json"
     else cat "$DEVKIT_FAKES/builds.json"; fi ;;
+  "durable-objects namespaces list") cat "$DEVKIT_FAKES/namespaces.json" ;;
+  "d1 get "*)
+    if [ -f "$DEVKIT_FAKES/d1.$3" ]; then echo '{}'
+    else echo "[7404] The database $3 could not be found" >&2; exit 1; fi ;;
   *) echo "unexpected cf $*" >&2; exit 1 ;;
 esac
 `,
@@ -417,8 +422,22 @@ case "$*" in
 esac
 `,
   alchemy: `#!/bin/sh
+case "$1 $2" in
+  "state ls")
+    if [ -s "$DEVKIT_FAKES/rows" ]; then cat "$DEVKIT_FAKES/rows"
+    else echo "error: $3: path does not exist" >&2; exit 1; fi
+    exit 0 ;;
+  "state cat") cat "$DEVKIT_FAKES/row.\${3##*/}"; exit 0 ;;
+esac
 echo "$*" > "$DEVKIT_FAKES/alchemy.args"
 echo "$DEVKIT_STAGE_RUN $API_KEY $API_SECRET" > "$DEVKIT_FAKES/alchemy.env"
+if [ "$1" = destroy ]; then
+  rm -f "$DEVKIT_FAKES/rows" "$DEVKIT_FAKES"/d1.*
+  echo '[]' > "$DEVKIT_FAKES/scripts.json"
+  echo '[]' > "$DEVKIT_FAKES/namespaces.json"
+  [ -f "$DEVKIT_FAKES/keep-d1" ] && cp "$DEVKIT_FAKES/keep-d1" "$DEVKIT_FAKES/d1.db-1"
+  exit 0
+fi
 cp "$DEVKIT_FAKES/deployed.json" "$DEVKIT_FAKES/scripts.json"
 `,
 };
@@ -433,6 +452,7 @@ const useFakes = () => {
     for (const [name, script] of Object.entries(FAKES))
       fs.writeFileSync(fake(name), script, { mode: 0o755 });
     fs.writeFileSync(fake("scripts.json"), "[]");
+    fs.writeFileSync(fake("namespaces.json"), "[]");
     fs.writeFileSync(fake("deployed.json"), website("staging", "tag-new"));
     process.env.PATH = `${fakes}:/usr/bin:/bin`;
     process.env.DEVKIT_FAKES = fakes;
@@ -857,5 +877,199 @@ describe("wait", () => {
         "no build of main c2 started within 30m; a push whose paths match no build filter starts none",
       );
     }),
+  );
+});
+
+describe("destroy", () => {
+  const { fake, read } = useFakes();
+  const { name } = app();
+  const stateOf = `${name}/production`;
+  let requests: { readonly method: string; readonly url: string }[] = [];
+  const fetch: typeof globalThis.fetch = (input, init) => {
+    const request = new Request(input, init);
+    requests.push({ method: request.method, url: request.url });
+    if (request.method === "DELETE") fs.rmSync(fake("config.json"));
+    return Promise.resolve(
+      Response.json({
+        result:
+          request.method === "GET" && fs.existsSync(fake("d1.db-1"))
+            ? [
+                {
+                  hostname: "app.example.com",
+                  service: `${name}-website-production`,
+                },
+              ]
+            : [],
+      }),
+    );
+  };
+  const run = (dryRun = false) =>
+    Effect.gen(function* () {
+      const printed: string[] = [];
+      const errors: string[] = [];
+      const exit = yield* destroy("production", {
+        dryRun,
+        run: "destroy",
+      }).pipe(
+        Effect.provide(FetchHttpClient.layer),
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({
+              CLOUDFLARE_API_TOKEN: "api-token",
+              CLOUDFLARE_ACCOUNT_ID: "account-1",
+            }),
+          ),
+        ),
+        Effect.provide(NodeServices.layer),
+        Effect.provideService(Console.Console, {
+          ...console,
+          log: (line: string) => printed.push(line),
+          error: (line: string) => errors.push(line),
+        }),
+        Effect.exit,
+      );
+      return { exit, printed: printed.join("\n"), errors };
+    });
+  const latest = (status: string) => {
+    fs.writeFileSync(
+      fake("builds.json"),
+      JSON.stringify([
+        {
+          build_uuid: "b1",
+          status,
+          build_outcome: status === "stopped" ? "success" : null,
+          build_trigger_metadata: { commit_hash: "c1" },
+        },
+      ]),
+    );
+  };
+
+  beforeEach(() => {
+    requests = [];
+    const row = (file: string, value: unknown) => {
+      fs.writeFileSync(fake(`row.${file}`), JSON.stringify(value));
+    };
+    fs.writeFileSync(
+      fake("rows"),
+      ["Website", "Database", "Secret", "output"]
+        .map((file) => `${stateOf}/${file}`)
+        .join("\n"),
+    );
+    row("Website", {
+      fqn: "Website",
+      resourceType: "Cloudflare.Worker",
+      attr: {
+        workerName: `${name}-website-production`,
+        domain: { name: "app.example.com", aliases: [], redirects: [] },
+      },
+    });
+    row("Database", {
+      fqn: "Database",
+      resourceType: "Cloudflare.D1Database",
+      attr: { databaseId: "db-1", databaseName: "app-Database-production" },
+    });
+    row("Secret", {
+      fqn: "Secret",
+      resourceType: "Alchemy.Random",
+      attr: { text: SECRET },
+    });
+    fs.writeFileSync(fake("d1.db-1"), "");
+    fs.writeFileSync(fake("scripts.json"), website("production", "tag-old"));
+    fs.writeFileSync(
+      fake("namespaces.json"),
+      JSON.stringify([
+        {
+          name: `${name}-website-production_Actor`,
+          script: `${name}-website-production`,
+        },
+        { name: "other_Actor", script: "other" },
+      ]),
+    );
+    fs.writeFileSync(
+      fake("config.json"),
+      JSON.stringify(configFor(canonicalBuild("production", TOKEN, []))),
+    );
+    fs.writeFileSync(
+      fake("config.err"),
+      "[12040] No build configuration associated with that script tag was found\n",
+    );
+    latest("stopped");
+  });
+
+  effectIt.effect(
+    "prints the inventory and its steps by name, and changes nothing, on a dry run",
+    () =>
+      Effect.gen(function* () {
+        const { exit, printed } = yield* run(true);
+        expect(failureOf(exit)).toBe("");
+        for (const shown of [
+          `${stateOf}/output`,
+          `Worker ${name}-website-production, on app.example.com`,
+          "D1 app-Database-production",
+          `Durable Object namespace ${name}-website-production_Actor`,
+          "Secret: Alchemy.Random, state only",
+          "delete the Builds configuration",
+          "alchemy destroy --stage production",
+        ])
+          expect(printed).toContain(shown);
+        expect(printed).not.toContain("other_Actor");
+        expect(printed).not.toContain(SECRET);
+        expect(requests).toStrictEqual([]);
+        expect(read("alchemy.args")).toBe("");
+      }),
+  );
+
+  effectIt.effect(
+    "deletes the build configuration, destroys through Alchemy with the destroy run, finds nothing left, and converges on a rerun",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* run();
+        expect(failureOf(first.exit)).toBe("");
+        expect(requests).toStrictEqual([
+          {
+            method: "DELETE",
+            url: "https://api.cloudflare.com/client/v4/accounts/account-1/builds/workers/tag-old",
+          },
+          {
+            method: "GET",
+            url: "https://api.cloudflare.com/client/v4/accounts/account-1/workers/domains",
+          },
+        ]);
+        expect(read("alchemy.args")).toBe("destroy --stage production --yes\n");
+        expect(read("alchemy.env").split(" ")[0]).toBe("destroy");
+        expect(first.printed).toContain("production: nothing left");
+        fs.rmSync(fake("alchemy.args"));
+        requests = [];
+        const rerun = yield* run();
+        expect(failureOf(rerun.exit)).toBe("");
+        expect(rerun.printed).toContain("production: nothing left");
+        expect(read("alchemy.args")).toBe("");
+        expect(requests.map(({ method }) => method)).toStrictEqual(["GET"]);
+      }),
+  );
+
+  effectIt.effect("fails naming each leftover", () =>
+    Effect.gen(function* () {
+      fs.writeFileSync(fake("keep-d1"), "");
+      const { exit } = yield* run();
+      expect(failureOf(exit)).toContain(
+        "the destroy left D1 app-Database-production (db-1); custom domain app.example.com",
+      );
+    }),
+  );
+
+  effectIt.effect(
+    "refuses, before any write, while a build of the Website runs",
+    () =>
+      Effect.gen(function* () {
+        latest("running");
+        const { exit } = yield* run();
+        expect(failureOf(exit)).toContain(
+          `build b1 of ${name}-website-production is running`,
+        );
+        expect(requests).toStrictEqual([]);
+        expect(read("alchemy.args")).toBe("");
+      }),
   );
 });
