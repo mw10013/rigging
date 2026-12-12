@@ -5,9 +5,16 @@ import * as path from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { build, builtManifest, entriesOf, SOURCE } from "./build.ts";
+import {
+  build,
+  builtManifest,
+  entriesOf,
+  SOURCE,
+  SourceManifest,
+} from "./build.ts";
 
 interface Manifest {
   readonly exports: Readonly<
@@ -17,9 +24,9 @@ interface Manifest {
   readonly peerDependencies: Readonly<Record<string, string>>;
 }
 
-const source = JSON.parse(
+const source = Schema.decodeUnknownSync(Schema.fromJsonString(SourceManifest))(
   fs.readFileSync(path.join(SOURCE, "package.json"), "utf8"),
-) as Record<string, unknown>;
+);
 
 let scratch: string;
 let output: string;
@@ -136,8 +143,8 @@ describe("builtManifest", () => {
 
 describe("the built package", () => {
   it("lists in its manifest exactly the exports and bins the source lists", () => {
-    const sourceExports = source.exports as Record<string, string>;
-    const sourceBin = source.bin as Record<string, string>;
+    const sourceExports = source.exports;
+    const sourceBin = source.bin;
     expect(Object.keys(manifest.exports)).toEqual(Object.keys(sourceExports));
     expect(Object.keys(manifest.bin)).toEqual(Object.keys(sourceBin));
     expect(entriesOf(source)).toHaveLength(

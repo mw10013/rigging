@@ -80,19 +80,16 @@ const start = Command.make(
     ),
     command: commandArguments,
   },
-  ({ name, note, timeout, command }) =>
-    reported(
-      Effect.gen(function* () {
-        const root = yield* appRoot;
-        const [program, ...args] = command;
-        yield* printJson(
-          yield* Server.start(root, name, [program, ...args], {
-            note,
-            timeout: Duration.seconds(timeout),
-          }),
-        );
+  Effect.fn("Command.start")(function* ({ name, note, timeout, command }) {
+    const root = yield* appRoot;
+    const [program, ...args] = command;
+    yield* printJson(
+      yield* Server.start(root, name, [program, ...args], {
+        note,
+        timeout: Duration.seconds(timeout),
       }),
-    ),
+    );
+  }, reported),
 ).pipe(
   Command.withShortDescription(
     "Adopt this checkout's running server, or launch it detached; wait until it answers",
@@ -121,42 +118,47 @@ const runCommand = Command.make(
     ),
     command: commandArguments,
   },
-  ({ name, run, note, launcher, command }) =>
-    Effect.gen(function* () {
-      const root = yield* appRoot;
-      const [program, ...args] = command;
-      const code = yield* Server.run(root, name, run, note, launcher, [
-        program,
-        ...args,
-      ]);
-      process.exitCode = code;
-    }),
+  Effect.fn("Command.runCommand")(function* ({
+    name,
+    run,
+    note,
+    launcher,
+    command,
+  }) {
+    const root = yield* appRoot;
+    const [program, ...args] = command;
+    const code = yield* Server.run(root, name, run, note, launcher, [
+      program,
+      ...args,
+    ]);
+    process.exitCode = code;
+  }),
 ).pipe(
   Command.withShortDescription(
     "Internal: run a server in the foreground with its log; start launches it",
   ),
 );
 
-const stop = Command.make("stop", { name }, ({ name }) =>
-  reported(
-    Effect.gen(function* () {
-      yield* Server.stop(yield* appRoot, name);
-    }),
-  ),
+const stop = Command.make(
+  "stop",
+  { name },
+  Effect.fn("Command.stop")(function* ({ name }) {
+    yield* Server.stop(yield* appRoot, name);
+  }, reported),
 ).pipe(
   Command.withShortDescription(
     "Stop this checkout's server and wait for its exit to be logged",
   ),
 );
 
-const status = Command.make("status", { name }, ({ name }) =>
-  reported(
-    Effect.gen(function* () {
-      const now = yield* Server.status(yield* appRoot, name);
-      yield* printJson(now);
-      if (now.state !== "running") process.exitCode = 3;
-    }),
-  ),
+const status = Command.make(
+  "status",
+  { name },
+  Effect.fn("Command.status")(function* ({ name }) {
+    const now = yield* Server.status(yield* appRoot, name);
+    yield* printJson(now);
+    if (now.state !== "running") process.exitCode = 3;
+  }, reported),
 ).pipe(
   Command.withShortDescription(
     "Print this checkout's server: state, pid, port and url; exits 3 unless running",
@@ -245,10 +247,9 @@ const logs = Command.make(
                 }),
             }),
     });
-    yield* reported(
-      Effect.gen(function* () {
-        yield* Server.logs(yield* appRoot, name, { run, reading });
-      }),
+    yield* appRoot.pipe(
+      Effect.flatMap((root) => Server.logs(root, name, { run, reading })),
+      reported,
     );
   }),
 ).pipe(

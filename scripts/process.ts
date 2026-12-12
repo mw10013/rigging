@@ -1,8 +1,10 @@
 import * as Effect from "effect/Effect";
 import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
+import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
+
+import { capture } from "#rigging/core/child-process.ts";
 
 export class CommandFailedError extends Schema.TaggedError<CommandFailedError>()(
   "CommandFailedError",
@@ -13,50 +15,30 @@ export class CommandFailedError extends Schema.TaggedError<CommandFailedError>()
   }
 }
 
-export interface Output {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
 const lastLine = (text: string) =>
   text.trim().split("\n").at(-1) ?? "no output";
 
-export const capture = Effect.fn("Process.capture")(function* (
+const command = (
   directory: string,
   program: string,
   args: readonly string[],
   env?: Readonly<Record<string, string>>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const command = [program, ...args].join(" ");
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const child = yield* spawner.spawn(
-        ChildProcess.make(program, args, {
-          cwd: directory,
-          stdin: "ignore",
-          extendEnv: true,
-          ...(env === undefined ? {} : { env }),
-        }),
-      );
-      const [stdout, stderr, exitCode] = yield* Effect.all(
-        [
-          Stream.mkString(Stream.decodeText(child.stdout)),
-          Stream.mkString(Stream.decodeText(child.stderr)),
-          child.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      return { exitCode: Number(exitCode), stdout, stderr } satisfies Output;
-    }),
-  ).pipe(
-    Effect.mapError(
-      (error) =>
-        new CommandFailedError({ command, directory, detail: error.message }),
-    ),
-  );
-});
+) =>
+  ChildProcess.make(program, args, {
+    cwd: directory,
+    stdin: "ignore",
+    extendEnv: true,
+    ...(env === undefined ? {} : { env }),
+  });
+
+const failed =
+  (directory: string, program: string, args: readonly string[]) =>
+  (error: { readonly message: string }) =>
+    new CommandFailedError({
+      command: [program, ...args].join(" "),
+      directory,
+      detail: error.message,
+    });
 
 export const run = Effect.fn("Process.run")(function* (
   directory: string,
@@ -64,7 +46,9 @@ export const run = Effect.fn("Process.run")(function* (
   args: readonly string[],
   env?: Readonly<Record<string, string>>,
 ) {
-  const output = yield* capture(directory, program, args, env);
+  const output = yield* capture(command(directory, program, args, env)).pipe(
+    Effect.mapError(failed(directory, program, args)),
+  );
   if (output.exitCode !== 0)
     return yield* new CommandFailedError({
       command: [program, ...args].join(" "),
@@ -74,47 +58,27 @@ export const run = Effect.fn("Process.run")(function* (
   return output.stdout;
 });
 
+const streamExitCode = Effect.fnUntraced(function* (
+  process: ChildProcess.Command,
+) {
+  const stdio = yield* Stdio.Stdio;
+  const child = yield* process;
+  yield* Stream.run(child.all, stdio.stderr());
+  return yield* child.exitCode;
+}, Effect.scoped);
+
 export const stream = Effect.fn("Process.stream")(function* (
   directory: string,
   program: string,
   args: readonly string[],
   env?: Readonly<Record<string, string>>,
 ) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const command = [program, ...args].join(" ");
-  const toStderr = (bytes: Uint8Array) =>
-    Effect.sync(() => {
-      process.stderr.write(bytes);
-    });
-  const exitCode = yield* Effect.scoped(
-    Effect.gen(function* () {
-      const child = yield* spawner.spawn(
-        ChildProcess.make(program, args, {
-          cwd: directory,
-          stdin: "ignore",
-          extendEnv: true,
-          ...(env === undefined ? {} : { env }),
-        }),
-      );
-      const [_stdout, _stderr, code] = yield* Effect.all(
-        [
-          Stream.runForEach(child.stdout, toStderr),
-          Stream.runForEach(child.stderr, toStderr),
-          child.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      return Number(code);
-    }),
-  ).pipe(
-    Effect.mapError(
-      (error) =>
-        new CommandFailedError({ command, directory, detail: error.message }),
-    ),
-  );
+  const exitCode = yield* streamExitCode(
+    command(directory, program, args, env),
+  ).pipe(Effect.mapError(failed(directory, program, args)));
   if (exitCode !== 0)
     return yield* new CommandFailedError({
-      command,
+      command: [program, ...args].join(" "),
       directory,
       detail: `exit code ${String(exitCode)}`,
     });

@@ -6,11 +6,21 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
 
-import { OUTPUT } from "./build.ts";
+import { OUTPUT, readWorkspace, ROOT } from "./build.ts";
 import { run, stream } from "./process.ts";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
+const decodeFixture = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.StructWithRest(
+      Schema.Struct({
+        devDependencies: Schema.Record(Schema.String, Schema.String),
+      }),
+      [Schema.Record(Schema.String, Schema.Unknown)],
+    ),
+  ),
+);
 const FIXTURE = path.join(ROOT, "fixtures/local");
 const SKIPPED = new Set(["node_modules", ".test-results", ".rigging"]);
 
@@ -44,16 +54,16 @@ const inApp = Effect.fn("Smoke.inApp")(function* (scratch: string) {
     path.join(ROOT, "pnpm-workspace.yaml"),
     path.join(app, "pnpm-workspace.yaml"),
   );
-  const manifest = JSON.parse(
-    yield* fs.readFileString(path.join(app, "package.json")),
-  ) as { devDependencies: Record<string, string> };
-  const { packageManager } = JSON.parse(
-    yield* fs.readFileString(path.join(ROOT, "package.json")),
-  ) as { packageManager: string };
-  manifest.devDependencies["@mw10013/rigging"] = `file:${tarball}`;
+  const file = path.join(app, "package.json");
+  const manifest = yield* decodeFixture(yield* fs.readFileString(file));
+  const { packageManager } = yield* readWorkspace;
+  const devDependencies = {
+    ...manifest.devDependencies,
+    "@mw10013/rigging": `file:${tarball}`,
+  };
   yield* fs.writeFileString(
-    path.join(app, "package.json"),
-    `${JSON.stringify({ ...manifest, packageManager }, null, 2)}\n`,
+    file,
+    `${JSON.stringify({ ...manifest, devDependencies, packageManager }, null, 2)}\n`,
   );
   yield* stream(
     app,
