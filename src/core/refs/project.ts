@@ -94,6 +94,7 @@ const mainCheckout = Effect.fn("Project.mainCheckout")(function* (
   root: string,
   common: string,
 ) {
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const worktree = yield* Process.run(root, "git", [
     "--git-dir",
@@ -102,7 +103,8 @@ const mainCheckout = Effect.fn("Project.mainCheckout")(function* (
     "--get",
     "core.worktree",
   ]).pipe(Effect.option);
-  if (Option.isSome(worktree)) return path.resolve(common, worktree.value);
+  if (Option.isSome(worktree))
+    return yield* fs.realPath(path.resolve(common, worktree.value));
   const bare = yield* Process.run(root, "git", [
     "--git-dir",
     common,

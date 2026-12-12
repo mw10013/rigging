@@ -28,7 +28,7 @@ const projectInput = {
   project: Flag.Directory("project", { mustExist: true }).pipe(
     Flag.withAlias("p"),
     Flag.withDescription(
-      "Project directory; defaults to the current directory",
+      "A directory in the project's Git repository, whose root package.json holds the pins; defaults to the current directory",
     ),
     Flag.withDefault("."),
   ),
