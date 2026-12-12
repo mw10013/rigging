@@ -121,11 +121,14 @@ const mainCheckout = Effect.fn("Project.mainCheckout")(function* (
     return yield* new RefError({
       message: `${root} belongs to a bare repository, which has no main checkout to hold refs/`,
     });
-  if (path.basename(common) !== ".git")
-    return yield* new RefError({
-      message: `Cannot find the main checkout of ${root} from its Git directory ${common}`,
-    });
-  return path.dirname(common);
+  if (path.basename(common) === ".git") return path.dirname(common);
+  const first = (yield* Process.run(root, "git", [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z",
+  ])).split("\0")[0];
+  return yield* fs.realPath((first ?? "").slice("worktree ".length));
 });
 
 const checkout = Effect.fn("Project.checkout")(function* (directory: string) {
@@ -328,38 +331,32 @@ export const status = Effect.fn("Project.status")(function* (
   return describeSnapshot(project, yield* readSnapshot(project));
 });
 
-const requireCompatibleWorktrees = Effect.fn(
-  "Project.requireCompatibleWorktrees",
-)(function* (root: string, expected: string, reference: Reference) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const output = yield* Process.run(root, "git", [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z",
-  ]);
-  yield* Effect.forEach(
-    output.split("\0").filter((line) => line.startsWith("worktree ")),
-    (line) =>
-      Effect.gen(function* () {
-        const directory = line.slice("worktree ".length);
-        if (!(yield* fs.exists(path.join(directory, "package.json")))) return;
-        const manifest = yield* decode(
-          Manifest,
-          yield* fs.readFileString(path.join(directory, "package.json")),
-          path.join(directory, "package.json"),
-        );
-        if (!declares(manifest, reference)) return;
-        const have = yield* version(directory, reference);
-        if (have !== expected)
-          return yield* new RefError({
-            message: `${directory} pins ${reference} ${have}; refusing to replace shared refs with ${expected}`,
-          });
-      }),
-    { discard: true },
-  );
-});
+const requireSnapshotUnused = Effect.fn("Project.requireSnapshotUnused")(
+  function* (root: string, snapshot: string, reference: Reference) {
+    const output = yield* Process.run(root, "git", [
+      "worktree",
+      "list",
+      "--porcelain",
+      "-z",
+    ]);
+    yield* Effect.forEach(
+      output
+        .split("\0")
+        .filter((line) => line.startsWith("worktree "))
+        .map((line) => line.slice("worktree ".length))
+        .filter((directory) => directory !== root),
+      (directory) =>
+        Effect.gen(function* () {
+          const pin = yield* version(directory, reference).pipe(Effect.option);
+          if (Option.isSome(pin) && pin.value === snapshot)
+            return yield* new RefError({
+              message: `${directory} pins ${reference} ${snapshot}; refusing to replace the shared snapshot it uses`,
+            });
+        }),
+      { discard: true },
+    );
+  },
+);
 
 const syncReference = Effect.fn("Project.syncReference")(function* (
   project: Project,
@@ -380,11 +377,12 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
       message: `${destination} is unmanaged; refusing to replace it`,
     });
   }
-  yield* requireCompatibleWorktrees(
-    project.root,
-    project.version,
-    project.reference,
-  );
+  if (Option.isSome(snapshot))
+    yield* requireSnapshotUnused(
+      project.root,
+      snapshot.value.version,
+      project.reference,
+    );
   const tag = tagRef(project.reference, project.version);
   const commit = yield* Process.run(project.root, "git", [
     "ls-remote",

@@ -392,22 +392,22 @@ describe("rigging refs project", () => {
   );
 
   it(
-    "reuses a matching snapshot, but refuses to replace one another worktree still pins",
+    "refuses to replace a snapshot another worktree still pins, skipping unreadable pins",
     () => {
       snapshot(refs, "effect");
-      const worktree = path.join(scratch, "worktree");
-      git(checkout, "worktree", "add", "-q", worktree);
-      pin(worktree, "4.1.5");
-      expect(rigging(checkout, "sync", "project", "effect").stdout).toContain(
-        "effect: ok",
-      );
+      const loose = path.join(scratch, "loose");
+      git(checkout, "worktree", "add", "-q", loose);
+      pin(loose, "^4.0.0");
+      const user = path.join(scratch, "user");
+      git(checkout, "worktree", "add", "-q", user);
       pin(checkout, "4.1.6");
 
       const refused = rigging(checkout, "sync", "project", "effect");
       expect(refused.code).toBe(1);
       expect(refused.output).toContain(
-        `${worktree} pins effect 4.1.5; refusing to replace shared refs with 4.1.6`,
+        `${user} pins effect 4.1.4; refusing to replace the shared snapshot it uses`,
       );
+      expect(refused.output).not.toContain("exact version pin");
     },
     TIMEOUT,
   );

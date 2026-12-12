@@ -101,7 +101,7 @@ first dependency that fails. It never replaces a `refs/<name>` it did not create
 
 Every worktree of a repository shares the main checkout's `refs/`. A linked worktree gets a `refs`
 symlink to it, and the repository's `.git/info/exclude` gets `/refs`, so the main checkout's copy
-stays untracked. `sync` refuses to replace a snapshot that another worktree still pins. A worktree
+stays untracked. `sync` refuses to replace a snapshot whose version another worktree still pins exactly. A worktree
 of a bare repository is refused, since no main checkout holds `refs/`.
 
 Global references are shared by every project: `cloudflare-docs`, `cloudflare-cli`,
