@@ -96,6 +96,12 @@ const mainCheckout = Effect.fn("Project.mainCheckout")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const gitDirectory = yield* Process.run(root, "git", [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-dir",
+  ]);
+  if (gitDirectory === common) return root;
   const worktree = yield* Process.run(root, "git", [
     "--git-dir",
     common,
@@ -164,16 +170,11 @@ export const version = Effect.fn("Project.version")(function* (
       message: `${file}: ${dependency} is not declared`,
     });
   if (pin.startsWith("catalog:")) {
-    let current = root;
-    while (!(yield* fs.exists(path.join(current, "pnpm-workspace.yaml")))) {
-      const parent = path.dirname(current);
-      if (parent === current)
-        return yield* new RefError({
-          message: `${dependency}: no pnpm-workspace.yaml found for ${pin}`,
-        });
-      current = parent;
-    }
-    const workspaceFile = path.join(current, "pnpm-workspace.yaml");
+    const workspaceFile = path.join(root, "pnpm-workspace.yaml");
+    if (!(yield* fs.exists(workspaceFile)))
+      return yield* new RefError({
+        message: `${dependency}: ${pin} needs ${workspaceFile}`,
+      });
     const yaml = yield* fs.readFileString(workspaceFile);
     const workspace = yield* Effect.try({
       try: () => Yaml.parse(yaml),
@@ -347,7 +348,7 @@ const requireCompatibleWorktrees = Effect.fn(
         const manifest = yield* decode(
           Manifest,
           yield* fs.readFileString(path.join(directory, "package.json")),
-          "package.json",
+          path.join(directory, "package.json"),
         );
         if (!declares(manifest, reference)) return;
         const have = yield* version(directory, reference);

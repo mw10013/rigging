@@ -112,7 +112,12 @@ const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   );
   yield* Effect.uninterruptible(
     Effect.gen(function* () {
-      const exists = yield* fs.exists(destination);
+      const now = yield* classify(destination);
+      if (now._tag === "Unmanaged")
+        return yield* new GlobalRefError({
+          message: `${destination} ${now.reason}; it appeared during the sync, so it was left alone`,
+        });
+      const exists = now._tag === "Managed";
       if (exists) yield* fs.rename(destination, previous);
       yield* fs
         .rename(contents, destination)

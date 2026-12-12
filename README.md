@@ -93,15 +93,16 @@ vp exec rigging refs sync global t3code         # one global reference
 vp exec rigging refs status global --all        # every global reference, present or missing
 ```
 
-Project references follow the project's exact dependency pins, `catalog:` pins included. `sync
-project` adds `/refs` to `.gitignore`, creates `refs/`, and downloads each release's source into
-`refs/<name>/`. A snapshot that matches its pin is reused. A linked worktree gets a `refs` symlink
-to the main checkout's `refs/`, so every worktree shares one copy. `sync` refuses while another
-worktree pins a different version, and never replaces a `refs/<name>` it did not create.
-A worktree of a bare repository is refused, since it has no main checkout to hold `refs/`.
-`-p <dir>` points at another project's repository root; pins come from the `package.json` there.
-A sync from a linked worktree also adds `/refs` to the repository's `.git/info/exclude`, so the
-main checkout's `refs/` stays untracked.
+Project references follow the exact dependency pins in the repository root's `package.json`,
+`catalog:` pins included. `-p <dir>` points at another repository. `sync project` adds `/refs` to
+`.gitignore`, creates `refs/`, and downloads each release's source into `refs/<name>/`. It reuses a
+snapshot that matches its pin. It checks every pin before the first download and stops at the
+first dependency that fails. It never replaces a `refs/<name>` it did not create.
+
+Every worktree of a repository shares the main checkout's `refs/`. A linked worktree gets a `refs`
+symlink to it, and the repository's `.git/info/exclude` gets `/refs`, so the main checkout's copy
+stays untracked. `sync` refuses to replace a snapshot that another worktree still pins. A worktree
+of a bare repository is refused, since no main checkout holds `refs/`.
 
 Global references are shared by every project: `cloudflare-docs`, `cloudflare-cli`,
 `chrome-devtools`, `t3code`, `cursor-plugins`, `reaper-docs`, `hledger`, `vite-plus`, `vite` and
