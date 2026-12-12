@@ -187,16 +187,20 @@ describe("deployedRunRefusal", () => {
     }
   });
 
-  it("refuses a hand-run destroy, naming the one command that destroys", () => {
+  it("refuses a hand-run destroy, naming the commands that destroy", () => {
     for (const stage of ["staging", "production"] as const)
       expect(
         Option.getOrThrow(deployedRunRefusal(stage, "destroy", {})),
-      ).toContain("only vp run stage reset staging destroys a deployed stage");
+      ).toContain(
+        "only vp run stage destroy (or reset for staging) destroys a deployed stage",
+      );
   });
 
   it("lets each run reason run only its own commands", () => {
     const allowed = [
       ["check", "plan", "production"],
+      ["destroy", "destroy", "staging"],
+      ["destroy", "destroy", "production"],
       ["reset", "destroy", "staging"],
       ["up", "deploy", "staging"],
       ["up", "deploy", "production"],
@@ -212,6 +216,9 @@ describe("deployedRunRefusal", () => {
       ["reset", "plan", "staging"],
       ["up", "plan", "production"],
       ["up", "destroy", "staging"],
+      ["destroy", "deploy", "production"],
+      ["destroy", "plan", "staging"],
+      ["reset", "destroy", "production"],
     ] as const;
     for (const [run, command, stage] of refused)
       expect(
@@ -219,14 +226,20 @@ describe("deployedRunRefusal", () => {
       ).toBe(true);
   });
 
-  it("never lets anything destroy production", () => {
+  it("lets only the destroy run destroy production", () => {
     for (const env of [
+      {},
       builds("production"),
-      ...StageRun.literals.map((run) => ({ [STAGE_RUN]: run })),
+      ...StageRun.literals
+        .filter((run) => run !== "destroy")
+        .map((run) => ({ [STAGE_RUN]: run })),
     ])
       expect(
         Option.isSome(deployedRunRefusal("production", "destroy", env)),
       ).toBe(true);
+    expect(
+      deployedRunRefusal("production", "destroy", { [STAGE_RUN]: "destroy" }),
+    ).toStrictEqual(Option.none());
   });
 
   it("refuses a run that names no Alchemy command, and a reason the CLI never sets", () => {
@@ -282,7 +295,7 @@ describe("guardDeployedRun", () => {
     );
 
   it.effect(
-    "refuses a hand-run destroy of production, whatever reason the shell names",
+    "refuses a destroy of production run by hand or for any reason but destroy",
     () =>
       Effect.gen(function* () {
         const envs: readonly Record<string, string>[] = [
@@ -299,9 +312,13 @@ describe("guardDeployedRun", () => {
   );
 
   it.effect(
-    "lets reset destroy staging, and any command run on a per-developer stage",
+    "lets destroy destroy either stage, reset destroy staging, and any command run on a per-developer stage",
     () =>
       Effect.gen(function* () {
+        for (const stage of ["staging", "production"])
+          assert.isTrue(
+            Exit.isSuccess(yield* guard(stage, { [STAGE_RUN]: "destroy" })),
+          );
         assert.isTrue(
           Exit.isSuccess(yield* guard("staging", { [STAGE_RUN]: "reset" })),
         );
