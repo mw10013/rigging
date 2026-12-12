@@ -19,7 +19,8 @@ rigging server status|stop|logs <name>        # logs [--run <id>] [-n N] [-f] [-
 rigging server port                           # port=$(rigging server port)
 rigging local start <dev|e2e> -- <command...> # Cloudflare: the server on this checkout's stage
 rigging local destroy <dev|e2e>               # Cloudflare: stop the server, destroy the stage
-rigging stage up|check|wait|reset <stage>     # Cloudflare: Workers Builds deploys
+rigging stage up|check|wait <stage>           # Cloudflare: Workers Builds deploys
+rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stage down
 rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
 ```
 
@@ -66,6 +67,17 @@ only those files does not build either stage:
 
 A rule is a path, with `*` only at its start or end. Builds still builds a push of no files, or
 of 3000 or more files or 20 or more commits. A changed list applies at the next `up`.
+
+`rigging stage destroy <stage> --confirm <app>-website-<stage>` retires a deployed stage,
+production included, with its D1 and Durable Object data. It is the only command that destroys
+production: the state store refuses `alchemy destroy` on a deployed stage unless `destroy` (or
+`reset`, on staging) runs it. It prints the stage's inventory from Alchemy's state, by name only,
+and refuses while a build of the Website runs. It then deletes the Website's build configuration,
+runs `alchemy destroy`, and fails naming any state row, Worker, D1, Durable Object namespace,
+build configuration or custom domain left. Each step starts from what is there now, so a rerun
+finishes a destroy that failed. `--dry-run` stops after printing what it would do. It needs
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and neither `.env.<stage>` nor a checkout of
+the stage's branch. `reset staging` runs the same steps, then `up`.
 
 ## Testing
 
