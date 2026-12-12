@@ -985,24 +985,23 @@ const listCustomDomains = cloudflareApi(
   "read the Workers custom domains",
   (api) => HttpClientRequest.get(`${api}/workers/domains`),
 ).pipe(
-  Effect.flatMap(
+  Effect.flatMap((response) =>
     HttpClientResponse.schemaBodyJson(
       Schema.Struct({
         result: Schema.Array(
           Schema.Struct({ hostname: Schema.String, service: Schema.String }),
         ),
       }),
+    )(response).pipe(
+      Effect.mapError(
+        () =>
+          new StageError({
+            message: "unexpected answer from the Workers custom domains API",
+          }),
+      ),
     ),
   ),
   Effect.map(({ result }): readonly CustomDomain[] => result),
-  Effect.mapError(
-    (error) =>
-      new StageError({
-        message: Predicate.isTagged(error, "StageError")
-          ? error.message
-          : "unexpected answer from the Workers custom domains API",
-      }),
-  ),
 );
 
 /** `cf` exits 1 with error 7404, a 404, when the account has no such database. */
