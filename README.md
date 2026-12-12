@@ -110,9 +110,11 @@ Global references are shared by every project: `cloudflare-docs`, `cloudflare-cl
 ```
 
 The saved path must be absolute. `--directory` overrides it. With neither, the command fails. A
-sync replaces the previous copy, and leaves a Git checkout, a symlink or a file in its place
-alone. `sync global --all` syncs each reference in turn, prints a summary, and fails if any
-failed.
+sync writes `.ref.json` into each copy it makes, and replaces only a folder that holds one. It
+leaves any other folder, symlink or file of that name alone and fails, so move it aside first.
+Copies made by the Tools `refs` command have no `.ref.json`; `status` reports them as
+`present, unmanaged`. `sync global --all` syncs each reference in turn, prints a summary, and
+fails if any failed.
 
 `sync` needs `git`, `curl` and `tar`. A tool's source matches the version its own CLI reports, so
 `cloudflare-cli`, `chrome-devtools`, `t3code` and `hledger` need `cf`, `chrome-devtools`, `t3` and

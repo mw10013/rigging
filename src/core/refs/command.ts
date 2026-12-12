@@ -214,7 +214,7 @@ const syncGlobal = Command.make(
 ).pipe(
   Command.withShortDescription("Download global references"),
   Command.withDescription(
-    "Download into the global directory, replacing the previous copy. Tool sources match the installed tool's version; docs and branch archives refresh. A Git checkout, symlink or file in the way is left alone. --all syncs every reference in turn, reports each outcome, and fails if any failed.",
+    "Download into the global directory, replacing the previous copy. Tool sources match the installed tool's version; docs and branch archives refresh. Only a copy rigging made, marked by .ref.json, is replaced; any other folder, symlink or file of that name is left alone. --all syncs every reference in turn, reports each outcome, and fails if any failed.",
   ),
   Command.withExamples([
     {

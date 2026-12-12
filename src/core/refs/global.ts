@@ -6,6 +6,7 @@
  * @module
  */
 import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -74,6 +75,9 @@ export const directory = Effect.fn("Global.directory")(function* (
   return settings.directory;
 });
 
+/** Marks a directory rigging made, the only kind a sync replaces. */
+const MARKER = ".ref.json";
+
 /** Stage archives before replacing disposable reading copies. */
 const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   root: string,
@@ -93,9 +97,9 @@ const replace = Effect.fn("Global.replace")(function* <A, E, R>(
       return yield* new GlobalRefError({
         message: `${destination} is not a directory; refusing to replace it`,
       });
-    if ((yield* fs.readDirectory(destination)).includes(".git"))
+    if (!(yield* fs.readDirectory(destination)).includes(MARKER))
       return yield* new GlobalRefError({
-        message: `${destination} is a Git checkout; refusing to replace it`,
+        message: `${destination} has no ${MARKER}, so rigging did not make it; refusing to replace it. Move it aside, then sync again`,
       });
   }
   const staging = yield* fs.makeTempDirectoryScoped({
@@ -106,6 +110,10 @@ const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   const previous = path.join(staging, "previous");
   yield* fs.makeDirectory(contents);
   yield* fill(contents);
+  yield* fs.writeFileString(
+    path.join(contents, MARKER),
+    `${JSON.stringify({ reference: name, fetchedAt: DateTime.formatIso(yield* DateTime.now) }, null, 2)}\n`,
+  );
   yield* Effect.uninterruptible(
     Effect.gen(function* () {
       const exists = yield* fs.exists(destination);
@@ -348,7 +356,6 @@ const toolchainSync = Effect.fn("Global.toolchainSync")(function* (
   return `${tool}: downloaded ${version} from global Vite+ toolchain (${destination})`;
 });
 
-/** Each global reference's sync, by the directory name it fills under the global directory. */
 /** The global references, in the order `--all` syncs them. */
 export const names = [
   "cloudflare-docs",
@@ -427,5 +434,10 @@ export const status = Effect.fn("Global.status")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const destination = path.join(path.resolve(root), name);
-  return `${name}: ${(yield* fs.exists(destination)) ? "present" : "missing"} (${destination})`;
+  const state = (yield* fs.exists(destination))
+    ? (yield* fs.exists(path.join(destination, MARKER)))
+      ? "present"
+      : `present, unmanaged (no ${MARKER}; sync refuses to replace it)`
+    : "missing";
+  return `${name}: ${state} (${destination})`;
 });

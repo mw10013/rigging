@@ -122,6 +122,7 @@ describe("rigging refs global directory", () => {
     () => {
       const saved = path.join(scratch, "saved");
       fs.mkdirSync(path.join(saved, "vite"), { recursive: true });
+      fs.writeFileSync(path.join(saved, "vite", ".ref.json"), "{}");
       saveSettings({ directory: saved });
       expect(rigging(scratch, "status", "global", "vite").stdout).toBe(
         `vite: present (${path.join(saved, "vite")})\n`,
@@ -154,6 +155,8 @@ describe("rigging refs status global", () => {
     () => {
       const directory = path.join(scratch, "global");
       fs.mkdirSync(path.join(directory, "t3code"), { recursive: true });
+      fs.writeFileSync(path.join(directory, "t3code", ".ref.json"), "{}");
+      fs.mkdirSync(path.join(directory, "vite"), { recursive: true });
       saveSettings({ directory });
       const before = tree(scratch);
 
@@ -162,7 +165,13 @@ describe("rigging refs status global", () => {
       expect(all.stdout.trimEnd().split("\n")).toEqual(
         Global.names.map(
           (name) =>
-            `${name}: ${name === "t3code" ? "present" : "missing"} (${path.join(directory, name)})`,
+            `${name}: ${
+              name === "t3code"
+                ? "present"
+                : name === "vite"
+                  ? "present, unmanaged (no .ref.json; sync refuses to replace it)"
+                  : "missing"
+            } (${path.join(directory, name)})`,
         ),
       );
       expect(tree(scratch)).toEqual(before);
@@ -173,11 +182,13 @@ describe("rigging refs status global", () => {
 
 describe("rigging refs sync global --all", () => {
   it(
-    "attempts every reference, reports each failure, and replaces nothing",
+    "attempts every reference, reports each failure, and leaves folders it did not make",
     () => {
       const directory = path.join(scratch, "global");
-      for (const name of Global.names)
-        fs.mkdirSync(path.join(directory, name, ".git"), { recursive: true });
+      for (const name of Global.names) {
+        fs.mkdirSync(path.join(directory, name), { recursive: true });
+        fs.writeFileSync(path.join(directory, name, "notes.md"), "mine\n");
+      }
       const before = tree(scratch);
 
       const synced = rigging(
@@ -196,7 +207,7 @@ describe("rigging refs sync global --all", () => {
       for (const name of Global.names)
         expect(synced.output).toMatch(new RegExp(`^ {2}${name}: \\S`, "mu"));
       expect(synced.output).toContain(
-        `  cloudflare-docs: ${path.join(directory, "cloudflare-docs")} is a Git checkout; refusing to replace it`,
+        `  cloudflare-docs: ${path.join(directory, "cloudflare-docs")} has no .ref.json, so rigging did not make it; refusing to replace it. Move it aside, then sync again`,
       );
       expect(tree(scratch)).toEqual(before);
     },
