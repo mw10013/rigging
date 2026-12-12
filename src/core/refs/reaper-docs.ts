@@ -28,7 +28,6 @@ const API_PAGE = "/sdk/reascript/reascripthelp.html";
 const USER_GUIDES_PAGE = "/userguide.php";
 const JSFX_INDEX = "/sdk/js/js.php";
 
-/** The developer pages REAPER's site footer lists, minus theme, cursor and language-pack authoring. */
 const PAGES = [
   { pathname: "/sdk/reascript/reascript.php", file: "pages/reascript.md" },
   { pathname: "/sdk/plugin/plugin.php", file: "pages/extensions-sdk.md" },
@@ -53,7 +52,6 @@ const ARCHIVES: readonly {
   readonly repository: string;
   readonly branch: string;
   readonly directory: string;
-  /** Files left out of the snapshot. */
   readonly exclude?: readonly string[];
 }[] = [
   {
@@ -132,7 +130,6 @@ export const turndown = () => {
 const fragment = (html: string) =>
   parseHTML(`<!doctype html><html><body>${html}</body></html>`).document;
 
-/** `\s` also matches the `&nbsp;` the API page pads signatures with. */
 const textOf = (html: string) =>
   (fragment(html).body.textContent ?? "").replaceAll(/\s+/gu, " ").trim();
 
@@ -141,7 +138,6 @@ interface Section {
   readonly html: string;
 }
 
-/** The API page separates entries with `<a name="…"><hr></a><br>`, flat siblings with no wrapper. */
 const sections = (html: string): readonly Section[] => {
   const parts = html.split(/<a name="(?<name>[^"]+)"><hr><\/a><br>/iu);
   return Array.from({ length: (parts.length - 1) / 2 }, (_, index) => ({
@@ -167,7 +163,6 @@ export interface ApiFunction {
 }
 
 export interface Api {
-  /** The page's `REAPER v7.86` banner, which names the release the page was generated from. */
   readonly version: string | undefined;
   readonly introduction: string;
   readonly functions: readonly ApiFunction[];
@@ -184,11 +179,6 @@ const region = (html: string, start: string, end: string) => {
   return from === -1 || to === -1 ? "" : html.slice(from, to);
 };
 
-/**
- * Split REAPER's generated API page. Its language introductions (`e_doc`, `l_doc`, `p_doc`)
- * come first, then every API function with one `<div class="?_func">` signature per language
- * followed by its description, then each language's built-in functions (`?_funcs`).
- */
 export const parseApi = (html: string): Api => {
   const version = /REAPER v(?<version>\d+\.\d+[^\s<]*)/u.exec(html)?.groups
     ?.version;
@@ -232,7 +222,6 @@ export const parseApi = (html: string): Api => {
   return { version, introduction, functions, builtins };
 };
 
-/** API cross-links are `#Name` anchors; point them at the function files or the built-in lists. */
 const rewriteAnchors = (
   html: string,
   target: (anchor: string) => string | undefined,
@@ -254,8 +243,9 @@ const builtinFile = (anchor: string) =>
         ? "python-builtins.md"
         : undefined;
 
-/** One entry name per file; `{reaper.array}.get` and the like are not valid file names. */
 const fileName = (name: string) => name.replaceAll(/[^\w.-]/gu, "_");
+
+const dropDoubledBreaks = (text: string) => text.replaceAll("\n\n", "\n");
 
 export const renderApi = (api: Api, service: TurndownService) => {
   const names = new Set(api.functions.map((entry) => entry.name));
@@ -308,8 +298,7 @@ export const renderApi = (api: Api, service: TurndownService) => {
     if (code.querySelector("br") === null) continue;
     for (const br of code.querySelectorAll("br"))
       br.replaceWith(introduction.createTextNode("\n"));
-    // Each `<br>` is followed by the source's own line break.
-    code.textContent = (code.textContent ?? "").replaceAll("\n\n", "\n").trim();
+    code.textContent = dropDoubledBreaks(code.textContent ?? "").trim();
     const pre = introduction.createElement("pre");
     code.replaceWith(pre);
     pre.append(code);
@@ -346,7 +335,6 @@ export const renderApi = (api: Api, service: TurndownService) => {
   return files;
 };
 
-/** A REAPER site page's content: the `.light.strip` columns, without the site header and footer. */
 export const pageMarkdown = (
   html: string,
   pathname: string,
@@ -431,7 +419,7 @@ export const relativeImages = (markdown: string) =>
 
 /**
  * The Cockos guides number their chapters, and all2md renders a chapter title as a bold
- * heading: `## **1** **Setting Up and Getting Started**` in the user guide,
+ * heading: `##### **1** **Setting Up and Getting Started**` in the user guide,
  * `#### **2. ReaComp**` in the effects guide. Section headings (`**1.1**`) do not match, and
  * contents entries are dotted leaders to a page number. A number no greater than the last is a
  * repeat, not a new chapter.
@@ -507,12 +495,6 @@ export const splitChapters = (markdown: string) => {
   return files;
 };
 
-/**
- * all2md writes the whole PDF as one Markdown file with its images in `images/`, dropping
- * each page's running header and footer and marking each page with `<!-- PDF page N -->`.
- * Numbered chapters are split into `chapters/`; the whole conversion is kept too, for
- * searches that cross chapters.
- */
 const convertGuide = Effect.fn("ReaperDocs.convertGuide")(function* (
   staging: string,
   name: string,
@@ -595,11 +577,6 @@ const readme = (
     "",
   ].join("\n");
 
-/**
- * Collect REAPER's scripting documentation: Cockos's API reference, SDK, developer pages and
- * PDF guides; ReaTeam's documentation and script repository; and the Lua manual. Every source is required; any failure rejects the snapshot.
- * @see https://www.reaper.fm/sdk/reascript/reascript.php
- */
 export const downloadInto = Effect.fn("ReaperDocs.downloadInto")(function* (
   staging: string,
 ) {

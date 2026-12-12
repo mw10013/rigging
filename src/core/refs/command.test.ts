@@ -26,7 +26,6 @@ const rigging = (cwd: string, ...args: string[]) => {
   };
 };
 
-/** Every path under `directory`, links unfollowed, so a test can show a command wrote nothing. */
 const tree = (directory: string): string[] =>
   fs
     .readdirSync(directory, { withFileTypes: true })

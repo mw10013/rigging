@@ -1,10 +1,3 @@
-/**
- * Global references: sources shared by every project, in one directory the user chooses.
- * Tool sources match the installed tool's version; docs and branch archives refresh on every
- * sync.
- *
- * @module
- */
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -29,7 +22,6 @@ const Settings = Schema.fromJsonString(
   Schema.Struct({ directory: Schema.String }),
 );
 
-/** The user's saved settings: `$XDG_CONFIG_HOME/rigging/refs.json`, else `~/.config/rigging/refs.json`. */
 export const settingsFile = Effect.gen(function* () {
   const path = yield* Path.Path;
   const xdg = yield* Config.option(Config.String("XDG_CONFIG_HOME"));
@@ -46,7 +38,6 @@ export const settingsFile = Effect.gen(function* () {
   return path.join(base, "rigging", "refs.json");
 });
 
-/** The global directory: `--directory` when given, else the saved setting; never a guess. */
 export const directory = Effect.fn("Global.directory")(function* (
   flag: Option.Option<string>,
 ) {
@@ -75,10 +66,8 @@ export const directory = Effect.fn("Global.directory")(function* (
   return settings.directory;
 });
 
-/** Marks a directory rigging made, the only kind a sync replaces. */
 const MARKER = ".ref.json";
 
-/** Stage archives before replacing disposable reading copies. */
 const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   root: string,
   name: string,
@@ -150,7 +139,6 @@ const download = (root: string, name: string, url: string) =>
     }),
   );
 
-/** linkedom and turndown are optional peers, so the REAPER converter loads only for its own sync. */
 const reaperDocsSync = (root: string) =>
   Effect.tryPromise({
     try: () => import("./reaper-docs.ts"),
@@ -207,7 +195,6 @@ const installedVersionSync = Effect.fn("Global.installedVersionSync")(
   },
 );
 
-/** `t3 --version` prints e.g. `t3 v0.1.12-nightly.20261124.5204`. */
 export const t3Version = (output: string) =>
   /^t3 v(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/u.exec(
     output,
@@ -236,7 +223,6 @@ const t3Sync = Effect.fn("Global.t3Sync")(function* (root: string) {
   return `t3code: downloaded ${version} (${destination})`;
 });
 
-/** `hledger --version` prints e.g. `hledger 1.52.4, mac-aarch64` or `hledger 2.0, mac-aarch64`. */
 export const hledgerVersion = (output: string) =>
   /^hledger (?<version>\d+\.\d+(?:\.\d+)*)(?:[,\s]|$)/u.exec(output)?.groups
     ?.version;
@@ -356,7 +342,6 @@ const toolchainSync = Effect.fn("Global.toolchainSync")(function* (
   return `${tool}: downloaded ${version} from global Vite+ toolchain (${destination})`;
 });
 
-/** The global references, in the order `--all` syncs them. */
 export const names = [
   "cloudflare-docs",
   "cloudflare-cli",
@@ -423,10 +408,8 @@ const syncs: Record<
   vitest: (root: string) => toolchainSync(root, "vitest"),
 };
 
-/** Download `name` into `root`, replacing the previous copy. */
 export const sync = (root: string, name: GlobalName) => syncs[name](root);
 
-/** Whether `name` is present under `root`; reads only. */
 export const status = Effect.fn("Global.status")(function* (
   root: string,
   name: GlobalName,

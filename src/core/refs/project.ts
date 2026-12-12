@@ -46,7 +46,6 @@ export const sources = {
 } as const;
 export type Reference = keyof typeof sources;
 
-/** Upstream release tag ref for a reference's exact version. */
 export const tagRef = (reference: Reference, version: string) =>
   `refs/tags/${sources[reference].tag}${version}`;
 
@@ -400,30 +399,35 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
   return describeSnapshot(project, yield* readSnapshot(project));
 });
 
-/** Serialize writers across worktrees sharing the same snapshot directory. */
+const withWorktreeLock = <A, E, R>(refs: string, use: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const lock = path.join(refs, ".sync-lock");
+    return yield* Effect.acquireUseRelease(
+      fs.makeDirectory(lock).pipe(
+        Effect.mapError(
+          () =>
+            new RefError({
+              message: `Cannot acquire ${lock}; another sync may be running. If a previous process crashed, remove this directory before retrying.`,
+            }),
+        ),
+      ),
+      () => use,
+      () => fs.remove(lock, { recursive: true }).pipe(Effect.orDie),
+    );
+  });
+
 export const sync = Effect.fn("Project.sync")(function* (
   directory: string,
   reference: Reference = "effect",
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const project = yield* load(directory, reference);
   yield* init(directory);
   yield* verifyLink(project);
   yield* fs.makeDirectory(project.refs, { recursive: true });
-  const lock = path.join(project.refs, ".sync-lock");
-  return yield* Effect.acquireUseRelease(
-    fs.makeDirectory(lock).pipe(
-      Effect.mapError(
-        () =>
-          new RefError({
-            message: `Cannot acquire ${lock}; another sync may be running. If a previous process crashed, remove this directory before retrying.`,
-          }),
-      ),
-    ),
-    () => syncReference(project),
-    () => fs.remove(lock, { recursive: true }).pipe(Effect.orDie),
-  );
+  return yield* withWorktreeLock(project.refs, syncReference(project));
 });
 
 const matching = Effect.fn("Project.matching")(function* (directory: string) {
@@ -452,17 +456,23 @@ export const statusAll = Effect.fn("Project.statusAll")(function* (
   )).join("\n");
 });
 
-export const syncAll = Effect.fn("Project.syncAll")(function* (
+const requireExactPins = Effect.fn("Project.requireExactPins")(function* (
   directory: string,
+  references: readonly Reference[],
 ) {
-  const references = yield* matching(directory);
-  // Validate all declared pins before downloading any dependency.
   const project = yield* checkout(directory);
   yield* Effect.forEach(
     references,
     (reference) => version(project.root, reference),
     { discard: true },
   );
+});
+
+export const syncAll = Effect.fn("Project.syncAll")(function* (
+  directory: string,
+) {
+  const references = yield* matching(directory);
+  yield* requireExactPins(directory, references);
   yield* init(directory);
   if (references.length === 0)
     return "No supported project dependencies declared; refs initialized";

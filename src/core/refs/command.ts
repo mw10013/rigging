@@ -1,10 +1,3 @@
-/**
- * `rigging refs`: reading copies of dependency and tool sources. `project` follows the
- * project's dependency pins into its `refs/` folder; `global` fills a directory shared by
- * every project. `status` reads only; `sync` downloads.
- *
- * @module
- */
 import * as Argument from "effect/cli/Argument";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
@@ -17,7 +10,6 @@ import * as Result from "effect/Result";
 import * as Global from "./global.ts";
 import * as Project from "./project.ts";
 
-/** Translate operation failures at the CLI boundary; Effect renders usage errors itself. */
 const userError = Effect.mapError(
   (cause: { readonly message: string }) =>
     new CliError.UserError({ cause, userMessage: cause.message }),
@@ -60,7 +52,6 @@ const globalInput = {
   ),
 };
 
-/** A name or `--all`, exactly one; anything else is a usage error shown with help. */
 const selected = (
   verb: string,
   name: Option.Option<Global.GlobalName>,
