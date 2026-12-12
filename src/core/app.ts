@@ -12,7 +12,7 @@ import path from "node:path";
 import * as Schema from "effect/Schema";
 
 export interface App {
-  /** The directory holding the app's `package.json`: where rigging runs commands and finds `.alchemy/`, `.env.<stage>` and `shopify.app.toml`. */
+  /** The directory holding the app's `package.json`: where rigging runs commands and finds `.alchemy/` and `.env.<stage>`. */
   readonly root: string;
   /** `package.json`'s `name`: the app's Alchemy stack and the prefix of its deployed Workers. */
   readonly name: string;

@@ -2,7 +2,7 @@
 
 `@mw10013/rigging` is the house toolkit for Effect, TypeScript and Vite+ projects. The `core`
 layer serves any project. The `cloudflare` layer is optional and loads only where an app uses
-it. Shopify dev tooling lives in `@mw10013/shopify-app-cloudflare`, which builds on rigging.
+it.
 
 ```sh
 pnpm add -D @mw10013/rigging
