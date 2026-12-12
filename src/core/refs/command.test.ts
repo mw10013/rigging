@@ -194,8 +194,11 @@ describe("rigging refs sync global --all", () => {
         fs.mkdirSync(path.join(directory, name), { recursive: true });
         fs.writeFileSync(path.join(directory, name, "notes.md"), "mine\n");
       }
-      fs.mkdirSync(path.join(directory, "vite", ".git"));
-      fs.writeFileSync(path.join(directory, "vite", ".ref.json"), "{}");
+      fs.mkdirSync(path.join(directory, "cursor-plugins", ".git"));
+      fs.writeFileSync(
+        path.join(directory, "cursor-plugins", ".ref.json"),
+        "{}",
+      );
       const before = tree(scratch);
 
       const synced = rigging(
@@ -217,7 +220,7 @@ describe("rigging refs sync global --all", () => {
         `  cloudflare-docs: ${path.join(directory, "cloudflare-docs")} has no .ref.json, so rigging did not make it; refusing to replace it. Move it aside, then sync again`,
       );
       expect(synced.output).toContain(
-        `  vite: ${path.join(directory, "vite")} is a Git checkout; refusing to replace it`,
+        `  cursor-plugins: ${path.join(directory, "cursor-plugins")} is a Git checkout; refusing to replace it`,
       );
       expect(tree(scratch)).toEqual(before);
     },
