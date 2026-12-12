@@ -22,6 +22,8 @@ rigging local destroy <dev|e2e>               # Cloudflare: stop the server, des
 rigging stage up|check|wait <stage>           # Cloudflare: Workers Builds deploys
 rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stage down
 rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
+rigging refs status|sync project [name]       # reading copies of the project's pinned dependencies
+rigging refs status|sync global <name>|--all  # reading copies of shared tool sources and docs
 ```
 
 `rigging server` needs `ps` and `lsof` on `PATH` (macOS has both; on Linux, install `lsof`). Without one, `start` fails with `ToolMissingError` before it launches anything.
@@ -78,6 +80,51 @@ build configuration or custom domain left. Each step starts from what is there n
 finishes a destroy that failed. `--dry-run` stops after printing what it would do. It needs
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and neither `.env.<stage>` nor a checkout of
 the stage's branch. `reset staging` runs the same steps, then `up`.
+
+## `rigging refs`
+
+`rigging refs` keeps reading copies of source code and docs for agents and people to search. Run
+it as `vp exec rigging refs ...`. `status` reads only and touches no network. `sync` downloads.
+
+```sh
+vp exec rigging refs sync project               # every supported dependency the project declares
+vp exec rigging refs status project effect      # one: astryx, effect, alchemy, distilled, stylex, xstate
+vp exec rigging refs sync global t3code         # one global reference
+vp exec rigging refs status global --all        # every global reference, present or missing
+```
+
+Project references follow the exact dependency pins in the repository root's `package.json`,
+`catalog:` pins included. `-p <dir>` points at another repository. `sync project` adds `/refs` to
+`.gitignore`, creates `refs/`, and downloads each release's source into `refs/<name>/`. It reuses a
+snapshot that matches its pin. It checks every pin before the first download and stops at the
+first dependency that fails. It never replaces a `refs/<name>` it did not create.
+
+Every worktree of a repository shares the main checkout's `refs/`. A linked worktree gets a `refs`
+symlink to it, and the repository's `.git/info/exclude` gets `/refs`, so the main checkout's copy
+stays untracked. `sync` refuses to replace a snapshot whose version another worktree still pins exactly. A worktree
+of a bare repository is refused, since no main checkout holds `refs/`.
+
+Global references are shared by every project: `cloudflare-docs`, `cloudflare-cli`,
+`chrome-devtools`, `t3code`, `cursor-plugins`, `reaper-docs`, `hledger`, `vite-plus`, `vite` and
+`vitest`. They live in one directory, given with `--directory` or saved in
+`$XDG_CONFIG_HOME/rigging/refs.json` (default `~/.config/rigging/refs.json`):
+
+```json
+{ "directory": "/Users/me/Projects" }
+```
+
+The saved path must be absolute. `--directory` overrides it. With neither, the command fails. A
+sync writes `.ref.json` into each copy it makes, and replaces only a folder that holds one. It
+leaves any other folder, symlink or file of that name alone and fails, so move it aside first.
+Copies made by the Tools `refs` command have no `.ref.json`; `status` reports them as
+`present, unmanaged`. `sync global --all` syncs each reference in turn, prints a summary, and
+fails if any failed.
+
+`sync` needs `git`, `curl` and `tar`. A tool's source matches the version its own CLI reports, so
+`cloudflare-cli`, `chrome-devtools`, `t3code` and `hledger` need `cf`, `chrome-devtools`, `t3` and
+`hledger` on `PATH`. `vite-plus`, `vite` and `vitest` read the global `vp`. `reaper-docs` alone
+needs `linkedom` and `turndown` in the project (`vp add -D linkedom turndown`) and all2md
+(`uv tool install 'all2md[pdf]'`).
 
 ## Testing
 
