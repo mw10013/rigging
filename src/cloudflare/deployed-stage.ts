@@ -449,7 +449,7 @@ const ensureBuild = Effect.fn("DeployedStage.ensureBuild")(function* (
           previews_enabled: canonical.previews_enabled,
         }),
       ]),
-    Delete: () => cf(["builds", "workers", "delete", tag, "--force"]),
+    Delete: () => deleteBuildConfig(tag),
   });
   yield* Effect.forEach(
     steps,
@@ -482,10 +482,56 @@ const cloudflareEnv = <A>(config: Config.Config<A>, name: string) =>
     Effect.mapError(
       () =>
         new StageError({
-          message: `${name} is not set; up writes the build configuration's variables through the Cloudflare API with CLOUDFLARE_API_TOKEN, a user API token, on CLOUDFLARE_ACCOUNT_ID`,
+          message: `${name} is not set; stage calls the Cloudflare API with CLOUDFLARE_API_TOKEN, a user API token, on CLOUDFLARE_ACCOUNT_ID`,
         }),
     ),
   );
+
+const isSuccess = (status: number) => status >= 200 && status < 300;
+
+/**
+ * Sends `request`, built for the account, with the user API token, and fails naming `what` unless
+ * the API answers a status `accepts` takes. Builds and Workers custom domains take only a user
+ * API token.
+ */
+const cloudflareApi = Effect.fn("DeployedStage.cloudflareApi")(function* (
+  what: string,
+  request: (account: string) => HttpClientRequest.HttpClientRequest,
+  accepts: (status: number) => boolean = isSuccess,
+) {
+  const token = yield* cloudflareEnv(
+    Config.Redacted("CLOUDFLARE_API_TOKEN"),
+    "CLOUDFLARE_API_TOKEN",
+  );
+  const account = yield* cloudflareEnv(
+    Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID"),
+    "CLOUDFLARE_ACCOUNT_ID",
+  );
+  const response = yield* HttpClient.execute(
+    request(`${CLOUDFLARE_API}/accounts/${account}`).pipe(
+      HttpClientRequest.bearerToken(token),
+    ),
+  ).pipe(
+    Effect.mapError(
+      () =>
+        new StageError({
+          message: `cannot ${what}: the Cloudflare API is unreachable`,
+        }),
+    ),
+  );
+  if (accepts(response.status)) return response;
+  const errors = yield* HttpClientResponse.schemaBodyJson(CloudflareFailure)(
+    response,
+  ).pipe(
+    Effect.map(({ errors }) =>
+      errors.map(({ code, message }) => `[${String(code)}] ${message}`),
+    ),
+    Effect.orElseSucceed(() => []),
+  );
+  return yield* new StageError({
+    message: `cannot ${what}: the Cloudflare API answered ${String(response.status)}${errors.length > 0 ? ` ${errors.join("; ")}` : ""}`,
+  });
+});
 
 /**
  * Writes the variables through the API, not `cf`: `cf` takes `--body` only as an argument, which
@@ -497,25 +543,9 @@ const syncVariables = Effect.fn("DeployedStage.syncVariables")(function* (
   variables: readonly StageVariable[],
   existing: Variables,
 ) {
-  const token = yield* cloudflareEnv(
-    Config.Redacted("CLOUDFLARE_API_TOKEN"),
-    "CLOUDFLARE_API_TOKEN",
-  );
-  const account = yield* cloudflareEnv(
-    Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID"),
-    "CLOUDFLARE_ACCOUNT_ID",
-  );
   const stale = staleVariables(variables, existing);
-  const unreachable = () =>
-    new StageError({
-      message:
-        "cannot write the build configuration's variables: the Cloudflare API is unreachable",
-    });
-  const response = yield* HttpClient.execute(
-    HttpClientRequest.patch(
-      `${CLOUDFLARE_API}/accounts/${account}/builds/workers/${tag}`,
-    ).pipe(
-      HttpClientRequest.bearerToken(token),
+  yield* cloudflareApi("write the build configuration's variables", (api) =>
+    HttpClientRequest.patch(`${api}/builds/workers/${tag}`).pipe(
       HttpClientRequest.bodyJsonUnsafe({
         production_settings: {
           environment_variables: {
@@ -528,26 +558,21 @@ const syncVariables = Effect.fn("DeployedStage.syncVariables")(function* (
         },
       }),
     ),
-  ).pipe(Effect.mapError(unreachable));
-  if (response.status < 200 || response.status >= 300) {
-    const errors = yield* HttpClientResponse.schemaBodyJson(CloudflareFailure)(
-      response,
-    ).pipe(
-      Effect.map(({ errors }) =>
-        errors.map(({ code, message }) => `[${String(code)}] ${message}`),
-      ),
-      Effect.orElseSucceed(() => []),
-    );
-    return yield* new StageError({
-      message: `cannot write the build configuration's variables: the Cloudflare API answered ${String(response.status)}${errors.length > 0 ? ` ${errors.join("; ")}` : ""}`,
-    });
-  }
+  );
   yield* Console.error(
     `stage: set ${variables.map(({ name }) => name).join(", ")}`,
   );
   if (stale.length > 0)
     yield* Console.error(`stage: deleted ${stale.join(", ")}`);
 });
+
+/** Deletes the build configuration and its triggers and cancels its unfinished builds, not the Worker; a missing one is done. */
+const deleteBuildConfig = (tag: string) =>
+  cloudflareApi(
+    `delete the build configuration on tag ${tag}`,
+    (api) => HttpClientRequest.delete(`${api}/builds/workers/${tag}`),
+    (status) => isSuccess(status) || status === 404,
+  );
 
 const requireBranchCheckout = Effect.fn("DeployedStage.requireBranchCheckout")(
   function* (stage: Deployed) {
