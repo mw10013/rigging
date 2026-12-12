@@ -355,6 +355,38 @@ describe("rigging refs project", () => {
       expect(synced.code).toBe(0);
       expect(synced.stdout).toContain("effect: ok");
       expect(fs.readlinkSync(path.join(worktree, "refs"))).toBe(refs);
+      expect(
+        fs
+          .readFileSync(path.join(checkout, ".git", "info", "exclude"), "utf8")
+          .split("\n"),
+      ).toContain("/refs");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "shares one refs folder beside a bare repository's worktrees",
+    () => {
+      const layout = path.join(scratch, "layout");
+      fs.mkdirSync(layout);
+      git(
+        scratch,
+        "clone",
+        "-q",
+        "--bare",
+        checkout,
+        path.join(layout, ".bare"),
+      );
+      const worktree = path.join(layout, "main");
+      git(path.join(layout, ".bare"), "worktree", "add", "-q", worktree);
+      snapshot(path.join(layout, "refs"), "effect");
+
+      const synced = rigging(worktree, "sync", "project", "effect");
+      expect(synced.code).toBe(0);
+      expect(synced.stdout).toContain("effect: ok");
+      expect(fs.readlinkSync(path.join(worktree, "refs"))).toBe(
+        path.join(layout, "refs"),
+      );
     },
     TIMEOUT,
   );

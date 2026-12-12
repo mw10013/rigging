@@ -215,4 +215,13 @@ describe("pageMarkdown", () => {
     expect(markdown).not.toContain("reascript.php#reascript_intro");
     expect(markdown).not.toContain("Footer");
   });
+
+  it("keeps a link it cannot resolve as written", () => {
+    const markdown = ReaperDocs.pageMarkdown(
+      '<div class="strip"><a href="http://[broken">Broken</a></div>',
+      "/sdk/js/js.php",
+      ReaperDocs.turndown(),
+    );
+    expect(markdown).toContain("[Broken](http://[broken)");
+  });
 });

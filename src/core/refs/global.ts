@@ -311,7 +311,7 @@ const toolchainSync = Effect.fn("Global.toolchainSync")(function* (
     path.sep === "\\" ? ";" : ":",
   );
   const candidates = yield* Effect.filter(entries, (entry) =>
-    entry.split(/[\\/]/u).includes("node_modules")
+    !path.isAbsolute(entry) || entry.split(/[\\/]/u).includes("node_modules")
       ? Effect.succeed(false)
       : fs.exists(path.join(entry, path.sep === "\\" ? "vp.exe" : "vp")),
   );

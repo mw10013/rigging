@@ -335,6 +335,11 @@ export const renderApi = (api: Api, service: TurndownService) => {
   return files;
 };
 
+const absolute = (href: string, pathname: string) =>
+  URL.canParse(href, `${ORIGIN}${pathname}`)
+    ? new URL(href, `${ORIGIN}${pathname}`).href
+    : href;
+
 export const pageMarkdown = (
   html: string,
   pathname: string,
@@ -361,12 +366,12 @@ export const pageMarkdown = (
   for (const anchor of content.querySelectorAll("a[href]")) {
     const href = anchor.getAttribute("href") ?? "";
     if (!href.startsWith("#"))
-      anchor.setAttribute("href", new URL(href, `${ORIGIN}${pathname}`).href);
+      anchor.setAttribute("href", absolute(href, pathname));
   }
   for (const image of content.querySelectorAll("img[src]"))
     image.setAttribute(
       "src",
-      new URL(image.getAttribute("src") ?? "", `${ORIGIN}${pathname}`).href,
+      absolute(image.getAttribute("src") ?? "", pathname),
     );
   return `<!-- Source: ${ORIGIN}${pathname} -->\n\n${service.turndown(content.innerHTML)}\n`;
 };
@@ -409,7 +414,8 @@ const extractArchive = Effect.fn("ReaperDocs.extractArchive")(function* (
     target,
     "--strip-components=1",
   ]);
-  for (const file of exclude) yield* fs.remove(path.join(target, file));
+  for (const file of exclude)
+    yield* fs.remove(path.join(target, file), { force: true });
   yield* Console.log(`reaper-docs: ${repository} → ${directory}/`);
 }, Effect.scoped);
 

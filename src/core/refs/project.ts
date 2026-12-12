@@ -101,8 +101,18 @@ const checkout = Effect.fn("Project.checkout")(function* (directory: string) {
     "--path-format=absolute",
     "--git-common-dir",
   ]);
-  const main = path.basename(common) === ".git" ? path.dirname(common) : root;
-  return { root, main, linked: root !== main, refs: path.join(main, "refs") };
+  const superproject = yield* Process.run(root, "git", [
+    "rev-parse",
+    "--show-superproject-working-tree",
+  ]);
+  const main = superproject === "" ? path.dirname(common) : root;
+  return {
+    root,
+    main,
+    common,
+    linked: root !== main,
+    refs: path.join(main, "refs"),
+  };
 });
 
 export const version = Effect.fn("Project.version")(function* (
@@ -231,6 +241,17 @@ const init = Effect.fn("Project.init")(function* (directory: string) {
       message: `${project.refs} must be a real directory in the main checkout`,
     });
   if (project.linked) {
+    const exclude = path.join(project.common, "info", "exclude");
+    const excluded = (yield* fs.exists(exclude))
+      ? yield* fs.readFileString(exclude)
+      : "";
+    if (!excluded.split("\n").includes("/refs")) {
+      yield* fs.makeDirectory(path.dirname(exclude), { recursive: true });
+      yield* fs.writeFileString(
+        exclude,
+        `${excluded}${excluded === "" || excluded.endsWith("\n") ? "" : "\n"}/refs\n`,
+      );
+    }
     const link = path.join(project.root, "refs");
     const entries = yield* fs.readDirectory(project.root);
     if (!entries.includes("refs")) yield* fs.symlink(project.refs, link);

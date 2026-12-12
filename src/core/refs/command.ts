@@ -1,11 +1,12 @@
+import * as Cause from "effect/Cause";
 import * as Argument from "effect/cli/Argument";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 
 import * as Global from "./global.ts";
 import * as Project from "./project.ts";
@@ -175,13 +176,16 @@ const syncGlobal = Command.make(
     const failed: string[] = [];
     const synced: string[] = [];
     for (const reference of selection) {
-      const result = yield* Effect.result(Global.sync(root, reference));
-      if (Result.isSuccess(result)) {
+      const exit = yield* Effect.exit(Global.sync(root, reference));
+      if (Exit.isSuccess(exit)) {
         synced.push(reference);
-        yield* Console.log(result.success);
+        yield* Console.log(exit.value);
       } else {
-        failed.push(`${reference}: ${result.failure.message}`);
-        yield* Console.error(`${reference}: failed: ${result.failure.message}`);
+        const failure = Cause.squash(exit.cause);
+        const message =
+          failure instanceof Error ? failure.message : String(failure);
+        failed.push(`${reference}: ${message}`);
+        yield* Console.error(`${reference}: failed: ${message}`);
       }
     }
     yield* Console.log(
