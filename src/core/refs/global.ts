@@ -68,6 +68,22 @@ export const directory = Effect.fn("Global.directory")(function* (
 
 const MARKER = ".ref.json";
 
+const classify = Effect.fn("Global.classify")(function* (destination: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const unmanaged = (reason: string) =>
+    ({ _tag: "Unmanaged", reason }) as const;
+  if (Option.isSome(yield* fs.readLink(destination).pipe(Effect.option)))
+    return unmanaged("is a symlink");
+  if (!(yield* fs.exists(destination))) return { _tag: "Missing" } as const;
+  if ((yield* fs.stat(destination)).type !== "Directory")
+    return unmanaged("is not a directory");
+  const entries = yield* fs.readDirectory(destination);
+  if (entries.includes(".git")) return unmanaged("is a Git checkout");
+  if (!entries.includes(MARKER))
+    return unmanaged(`has no ${MARKER}, so rigging did not make it`);
+  return { _tag: "Managed" } as const;
+});
+
 const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   root: string,
   name: string,
@@ -77,20 +93,11 @@ const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   const path = yield* Path.Path;
   yield* fs.makeDirectory(root, { recursive: true });
   const destination = path.join(yield* fs.realPath(root), name);
-  if ((yield* fs.readDirectory(path.dirname(destination))).includes(name)) {
-    if (Option.isSome(yield* fs.readLink(destination).pipe(Effect.option)))
-      return yield* new GlobalRefError({
-        message: `${destination} is a symlink; refusing to replace it`,
-      });
-    if ((yield* fs.stat(destination)).type !== "Directory")
-      return yield* new GlobalRefError({
-        message: `${destination} is not a directory; refusing to replace it`,
-      });
-    if (!(yield* fs.readDirectory(destination)).includes(MARKER))
-      return yield* new GlobalRefError({
-        message: `${destination} has no ${MARKER}, so rigging did not make it; refusing to replace it. Move it aside, then sync again`,
-      });
-  }
+  const found = yield* classify(destination);
+  if (found._tag === "Unmanaged")
+    return yield* new GlobalRefError({
+      message: `${destination} ${found.reason}; refusing to replace it. Move it aside, then sync again`,
+    });
   const staging = yield* fs.makeTempDirectoryScoped({
     directory: root,
     prefix: `.${name}-`,
@@ -142,10 +149,15 @@ const download = (root: string, name: string, url: string) =>
 const reaperDocsSync = (root: string) =>
   Effect.tryPromise({
     try: () => import("./reaper-docs.ts"),
-    catch: () =>
+    catch: (cause) =>
       new GlobalRefError({
         message:
-          "reaper-docs needs linkedom and turndown; add them to the project with `vp add -D linkedom turndown`",
+          cause instanceof Error &&
+          "code" in cause &&
+          cause.code === "ERR_MODULE_NOT_FOUND" &&
+          /linkedom|turndown/u.test(cause.message)
+            ? "reaper-docs needs linkedom and turndown; add them to the project with `vp add -D linkedom turndown`"
+            : `Cannot load the reaper-docs converter: ${String(cause)}`,
       }),
   }).pipe(
     Effect.flatMap((ReaperDocs) =>
@@ -414,13 +426,14 @@ export const status = Effect.fn("Global.status")(function* (
   root: string,
   name: GlobalName,
 ) {
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const destination = path.join(path.resolve(root), name);
-  const state = (yield* fs.exists(destination))
-    ? (yield* fs.exists(path.join(destination, MARKER)))
-      ? "present"
-      : `present, unmanaged (no ${MARKER}; sync refuses to replace it)`
-    : "missing";
+  const found = yield* classify(destination);
+  const state =
+    found._tag === "Missing"
+      ? "missing"
+      : found._tag === "Managed"
+        ? "present"
+        : `present, unmanaged (${found.reason}; sync refuses to replace it)`;
   return `${name}: ${state} (${destination})`;
 });

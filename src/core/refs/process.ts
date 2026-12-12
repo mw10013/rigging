@@ -34,7 +34,7 @@ export const run = Effect.fn("Process.run")(function* (
   const exit = yield* process.exitCode;
   if (exit !== 0)
     return yield* new ProcessError({
-      message: `${executable} ${args[0]} failed (exit ${String(exit)})`,
+      message: `${executable} ${args.join(" ")} failed (exit ${String(exit)})`,
     });
   return text.trim();
 }, Effect.scoped);

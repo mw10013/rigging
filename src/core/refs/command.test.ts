@@ -156,6 +156,10 @@ describe("rigging refs status global", () => {
       fs.mkdirSync(path.join(directory, "t3code"), { recursive: true });
       fs.writeFileSync(path.join(directory, "t3code", ".ref.json"), "{}");
       fs.mkdirSync(path.join(directory, "vite"), { recursive: true });
+      fs.symlinkSync(
+        path.join(directory, "t3code"),
+        path.join(directory, "hledger"),
+      );
       saveSettings({ directory });
       const before = tree(scratch);
 
@@ -168,8 +172,10 @@ describe("rigging refs status global", () => {
               name === "t3code"
                 ? "present"
                 : name === "vite"
-                  ? "present, unmanaged (no .ref.json; sync refuses to replace it)"
-                  : "missing"
+                  ? "present, unmanaged (has no .ref.json, so rigging did not make it; sync refuses to replace it)"
+                  : name === "hledger"
+                    ? "present, unmanaged (is a symlink; sync refuses to replace it)"
+                    : "missing"
             } (${path.join(directory, name)})`,
         ),
       );
@@ -188,6 +194,8 @@ describe("rigging refs sync global --all", () => {
         fs.mkdirSync(path.join(directory, name), { recursive: true });
         fs.writeFileSync(path.join(directory, name, "notes.md"), "mine\n");
       }
+      fs.mkdirSync(path.join(directory, "vite", ".git"));
+      fs.writeFileSync(path.join(directory, "vite", ".ref.json"), "{}");
       const before = tree(scratch);
 
       const synced = rigging(
@@ -207,6 +215,9 @@ describe("rigging refs sync global --all", () => {
         expect(synced.output).toMatch(new RegExp(`^ {2}${name}: \\S`, "mu"));
       expect(synced.output).toContain(
         `  cloudflare-docs: ${path.join(directory, "cloudflare-docs")} has no .ref.json, so rigging did not make it; refusing to replace it. Move it aside, then sync again`,
+      );
+      expect(synced.output).toContain(
+        `  vite: ${path.join(directory, "vite")} is a Git checkout; refusing to replace it`,
       );
       expect(tree(scratch)).toEqual(before);
     },
@@ -361,6 +372,38 @@ describe("rigging refs project", () => {
       expect(refused.output).toContain(
         `${worktree} pins effect 4.1.5; refusing to replace shared refs with 4.1.4`,
       );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "keeps a submodule's refs in the submodule, not in the superproject's .git",
+    () => {
+      const superproject = path.join(scratch, "super");
+      fs.mkdirSync(superproject);
+      git(superproject, "init", "-q");
+      git(
+        superproject,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        checkout,
+        "app",
+      );
+      const submodule = path.join(superproject, "app");
+      snapshot(path.join(submodule, "refs"), "effect");
+
+      const synced = rigging(submodule, "sync", "project", "effect");
+      expect(synced.code).toBe(0);
+      expect(synced.stdout).toContain("effect: ok");
+      expect(fs.lstatSync(path.join(submodule, "refs")).isDirectory()).toBe(
+        true,
+      );
+      expect(
+        fs.existsSync(path.join(superproject, ".git", "modules", "refs")),
+      ).toBe(false);
     },
     TIMEOUT,
   );

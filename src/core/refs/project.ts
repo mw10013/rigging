@@ -101,7 +101,7 @@ const checkout = Effect.fn("Project.checkout")(function* (directory: string) {
     "--path-format=absolute",
     "--git-common-dir",
   ]);
-  const main = path.dirname(common);
+  const main = path.basename(common) === ".git" ? path.dirname(common) : root;
   return { root, main, linked: root !== main, refs: path.join(main, "refs") };
 });
 
@@ -200,7 +200,7 @@ const verifyLink = Effect.fn("Project.verifyLink")(function* (project: {
     Effect.mapError(
       () =>
         new RefError({
-          message: `${link} must link to ${project.refs}; run \`rigging refs sync project\``,
+          message: `${link} must link to ${project.refs}; move it aside, then sync again`,
         }),
     ),
   );
