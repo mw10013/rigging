@@ -452,6 +452,31 @@ describe("rigging refs project", () => {
   );
 
   it(
+    "reports a range pin and an unmanaged folder on their own lines",
+    () => {
+      fs.writeFileSync(
+        path.join(checkout, "package.json"),
+        JSON.stringify({
+          name: "app",
+          dependencies: { effect: "4.1.4", xstate: "^5.0.0" },
+        }),
+      );
+      fs.mkdirSync(path.join(refs, "effect"), { recursive: true });
+
+      const status = rigging(checkout, "status", "project");
+      expect(status.code).toBe(0);
+      expect(status.stdout).toBe(
+        [
+          "effect: present, unmanaged (no .ref.json; sync refuses to replace it); want 4.1.4",
+          `xstate: ${path.join(checkout, "package.json")}: xstate must have an exact version pin`,
+          "",
+        ].join("\n"),
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
     "creates nothing on status",
     () => {
       const before = tree(scratch);

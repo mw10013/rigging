@@ -327,8 +327,16 @@ export const status = Effect.fn("Project.status")(function* (
   directory: string,
   reference: Reference = "effect",
 ) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const project = yield* load(directory, reference);
-  return describeSnapshot(project, yield* readSnapshot(project));
+  const snapshot = yield* readSnapshot(project);
+  if (
+    Option.isNone(snapshot) &&
+    (yield* fs.exists(path.join(project.refs, reference)))
+  )
+    return `${reference}: present, unmanaged (no .ref.json; sync refuses to replace it); want ${project.version}`;
+  return describeSnapshot(project, snapshot);
 });
 
 const requireSnapshotUnused = Effect.fn("Project.requireSnapshotUnused")(
@@ -508,7 +516,11 @@ export const statusAll = Effect.fn("Project.statusAll")(function* (
   if (references.length === 0)
     return "No supported project dependencies declared";
   return (yield* Effect.forEach(references, (reference) =>
-    status(directory, reference),
+    status(directory, reference).pipe(
+      Effect.catchTag("RefError", (error) =>
+        Effect.succeed(`${reference}: ${error.message}`),
+      ),
+    ),
   )).join("\n");
 });
 
