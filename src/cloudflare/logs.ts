@@ -7,11 +7,13 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import { app } from "#rigging/core/app.ts";
 import { runCommand } from "#rigging/core/command.ts";
@@ -227,12 +229,45 @@ const show = Command.make(
   Command.withDescription("Print the stage's events since --since, then exit."),
 );
 
+/** Commit ids after the append, independently of the watermark write that follows it. */
+export const makeAppender = Effect.fnUntraced(function* (
+  stage: Deployed,
+  out: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const seen = yield* SynchronizedRef.make(
+    HashMap.empty<string, DateTime.Utc>(),
+  );
+  return (floor: DateTime.Utc, events: readonly Event[]) =>
+    SynchronizedRef.updateEffect(
+      seen,
+      Effect.fnUntraced(function* (previous) {
+        let next = HashMap.filter(
+          previous,
+          (timestamp) => !DateTime.isLessThan(timestamp, floor),
+        );
+        const lines: string[] = [];
+        for (const event of events) {
+          const id = event.$metadata.id;
+          if (HashMap.has(next, id)) continue;
+          lines.push(lineOf(stage, event));
+          next = HashMap.set(next, id, event.timestamp);
+        }
+        if (lines.length > 0)
+          yield* fs.writeFileString(out, `${lines.join("\n")}\n`, {
+            flag: "a",
+          });
+        return next;
+      }),
+    );
+});
+
 const follow = Command.make(
   "follow",
   { stage: stageArgument, since: sinceFlag, out: outFlag },
   Effect.fn("Logs.follow")(function* ({ stage, since, out }) {
     const fs = yield* FileSystem.FileSystem;
-    const seen = new Map<string, DateTime.Utc>();
+    const append = yield* makeAppender(stage, out);
     let from = DateTime.subtractDuration(yield* DateTime.now, since);
     // `vp run` does not pass its kill on to this process, so the stop step needs this pid.
     yield* fs.writeFileString(`${out}.pid`, String(process.pid));
@@ -243,19 +278,7 @@ const follow = Command.make(
       const to = yield* DateTime.now;
       const floor = DateTime.subtractDuration(from, INGEST_LAG);
       const events = yield* query(stage, floor, to);
-      const fresh = events.filter((event) => !seen.has(event.$metadata.id));
-      for (const event of fresh) seen.set(event.$metadata.id, event.timestamp);
-      for (const [id, timestamp] of seen)
-        if (DateTime.isLessThan(timestamp, floor)) seen.delete(id);
-      if (fresh.length > 0) {
-        yield* fs.writeFileString(
-          out,
-          fresh.map((e) => `${lineOf(stage, e)}\n`).join(""),
-          {
-            flag: "a",
-          },
-        );
-      }
+      yield* append(floor, events);
       yield* fs.writeFileString(
         watermarkOf(out),
         DateTime.formatIso(DateTime.subtractDuration(to, INGEST_LAG)),

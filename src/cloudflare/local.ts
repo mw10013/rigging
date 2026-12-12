@@ -45,29 +45,26 @@ const start = Command.make(
     ),
     command: commandArguments,
   },
-  ({ environment, timeout, command }) =>
-    reported(
-      Effect.gen(function* () {
-        const root = yield* appRoot;
-        const stage = yield* stageOf(environment, process.env.USER);
-        yield* printJson(
-          yield* Server.start(
-            root,
-            ServerName.make(environment),
-            [
-              "env",
-              `ALCHEMY_STAGE=${stage}`,
-              `SANDBOX_ENVIRONMENT=${environment}`,
-              ...command,
-            ],
-            {
-              note: Option.some(`stage=${stage}`),
-              timeout: Duration.seconds(timeout),
-            },
-          ),
-        );
-      }),
-    ),
+  Effect.fn("Local.start")(function* ({ environment, timeout, command }) {
+    const root = yield* appRoot;
+    const stage = yield* stageOf(environment, process.env.USER);
+    yield* printJson(
+      yield* Server.start(
+        root,
+        ServerName.make(environment),
+        [
+          "env",
+          `ALCHEMY_STAGE=${stage}`,
+          `SANDBOX_ENVIRONMENT=${environment}`,
+          ...command,
+        ],
+        {
+          note: Option.some(`stage=${stage}`),
+          timeout: Duration.seconds(timeout),
+        },
+      ),
+    );
+  }, reported),
 ).pipe(
   Command.withShortDescription(
     "Start or adopt this checkout's server of the environment, on its stage",
@@ -80,37 +77,37 @@ const start = Command.make(
   ]),
 );
 
-const destroy = Command.make("destroy", { environment }, ({ environment }) =>
-  reported(
-    Effect.gen(function* () {
-      const root = yield* appRoot;
-      const stage = yield* stageOf(environment, process.env.USER);
-      yield* Server.stop(root, ServerName.make(environment));
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const args = ["destroy", "--stage", stage, "--yes"];
-      const exitCode = yield* spawner
-        .exitCode(
-          ChildProcess.make("alchemy", args, {
-            cwd: root,
-            stdin: "ignore",
-            stdout: "inherit",
-            stderr: "inherit",
-          }),
-        )
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new DestroyError({
-                message: `cannot run alchemy: ${cause.message}`,
-              }),
-          ),
-        );
-      if (exitCode !== ChildProcessSpawner.ExitCode(0))
-        return yield* new DestroyError({
-          message: `alchemy ${args.join(" ")} exited ${String(exitCode)}`,
-        });
-    }),
-  ),
+const destroy = Command.make(
+  "destroy",
+  { environment },
+  Effect.fn("Local.destroy")(function* ({ environment }) {
+    const root = yield* appRoot;
+    const stage = yield* stageOf(environment, process.env.USER);
+    yield* Server.stop(root, ServerName.make(environment));
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const args = ["destroy", "--stage", stage, "--yes"];
+    const exitCode = yield* spawner
+      .exitCode(
+        ChildProcess.make("alchemy", args, {
+          cwd: root,
+          stdin: "ignore",
+          stdout: "inherit",
+          stderr: "inherit",
+        }),
+      )
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new DestroyError({
+              message: `cannot run alchemy: ${cause.message}`,
+            }),
+        ),
+      );
+    if (exitCode !== ChildProcessSpawner.ExitCode(0))
+      return yield* new DestroyError({
+        message: `alchemy ${args.join(" ")} exited ${String(exitCode)}`,
+      });
+  }, reported),
 ).pipe(
   Command.withShortDescription(
     "Stop this checkout's server of the environment and destroy its stage",

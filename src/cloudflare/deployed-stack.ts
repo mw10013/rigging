@@ -319,10 +319,10 @@ export class StageEnvMissingError extends Schema.TaggedError<StageEnvMissingErro
  *   }),
  * );
  */
-export const requireStageEnv = (
-  fields: StageFields,
-): Effect.Effect<void, never, Alchemy.Stage> =>
-  Effect.gen(function* () {
+export const requireStageEnv = Effect.fn("DeployedStack.requireStageEnv")(
+  function* (
+    fields: StageFields,
+  ): Effect.fn.Return<void, never, Alchemy.Stage> {
     const stage = yield* Alchemy.Stage;
     if (!isDeployed(stage)) return;
     const invalid = (yield* checkStageEnv(fields, process.env))
@@ -332,4 +332,5 @@ export const requireStageEnv = (
       return yield* Effect.die(
         new StageEnvMissingError({ stage, names: invalid }),
       );
-  });
+  },
+);

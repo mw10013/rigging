@@ -6,7 +6,6 @@ import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -16,9 +15,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
+import * as ScopedRef from "effect/ScopedRef";
 import * as Stream from "effect/Stream";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import {
   agentOf,
@@ -160,43 +159,39 @@ export const openRunLog = Effect.fn("Server.openRunLog")(function* (
   options: { readonly name: ServerName; readonly cap: ByteSize.ByteSize },
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const scope = yield* Scope.Scope;
   const failed = (cause: unknown) =>
     new LogWriteError({ name: options.name, path, cause });
-  const openFile = Effect.gen(function* () {
-    const handle = yield* Scope.fork(scope);
-    const file = yield* fs
-      .open(path, { flag: "a" })
-      .pipe(Scope.provide(handle));
-    return { handle, file, size: (yield* file.stat).size };
-  });
-  const current = yield* Ref.make(
-    yield* openFile.pipe(Effect.mapError(failed)),
+  const openFile = fs.open(path, { flag: "a" });
+  const current = yield* ScopedRef.fromAcquire(openFile).pipe(
+    Effect.mapError(failed),
+  );
+  const initial = yield* ScopedRef.get(current);
+  const size = yield* SynchronizedRef.make(
+    (yield* initial.stat.pipe(Effect.mapError(failed))).size,
   );
   const encoder = new TextEncoder();
-  const writing = yield* Semaphore.make(1);
   const write = (lines: readonly string[]) =>
-    Effect.gen(function* () {
-      const at = yield* DateTime.now;
-      const chunk = encoder.encode(
-        lines.map((line) => `${stamped(at, line)}\n`).join(""),
-      );
-      const length = ByteSize.bytes(chunk.length);
-      let open = yield* Ref.get(current);
-      if (
-        ByteSize.isGreaterThan(open.size, ByteSize.zero) &&
-        ByteSize.isGreaterThan(ByteSize.sum(open.size, length), options.cap)
-      ) {
-        yield* fs.rename(path, `${path}.1`);
-        yield* Scope.close(open.handle, Exit.void);
-        open = yield* openFile;
-      }
-      yield* open.file.writeAll(chunk);
-      yield* Ref.set(current, {
-        ...open,
-        size: ByteSize.sum(open.size, length),
-      });
-    }).pipe(Effect.mapError(failed), Semaphore.withPermit(writing));
+    SynchronizedRef.updateEffect(
+      size,
+      Effect.fnUntraced(function* (bytes) {
+        const at = yield* DateTime.now;
+        const chunk = encoder.encode(
+          lines.map((line) => `${stamped(at, line)}\n`).join(""),
+        );
+        const length = ByteSize.bytes(chunk.length);
+        const total = ByteSize.sum(bytes, length);
+        const roll =
+          ByteSize.isGreaterThan(bytes, ByteSize.zero) &&
+          ByteSize.isGreaterThan(total, options.cap);
+        if (roll) {
+          yield* fs.rename(path, `${path}.1`);
+          yield* ScopedRef.set(current, openFile);
+        }
+        const file = yield* ScopedRef.get(current);
+        yield* file.writeAll(chunk);
+        return roll ? length : total;
+      }),
+    ).pipe(Effect.mapError(failed));
   return { write };
 });
 
@@ -219,26 +214,23 @@ export const runLogLines = (
   Stream.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const scope = yield* Scope.Scope;
       const openFile = Effect.gen(function* () {
-        const handle = yield* Scope.fork(scope);
-        const file = yield* fs.open(path).pipe(Scope.provide(handle));
-        return { handle, file, ino: (yield* file.stat).ino };
+        const file = yield* fs.open(path);
+        return { file, ino: (yield* file.stat).ino };
       });
-      const current = yield* Ref.make(yield* openFile);
+      const current = yield* ScopedRef.fromAcquire(openFile);
       const partial = yield* Ref.make("");
       const decoder = new TextDecoder();
-      const drain = (file: FileSystem.File) =>
-        Effect.gen(function* () {
-          let text = "";
-          while (true) {
-            const bytes = yield* file.readAlloc(LOG_READ_SIZE);
-            if (Option.isNone(bytes)) return text;
-            text += decoder.decode(bytes.value, { stream: true });
-          }
-        });
+      const drain = Effect.fnUntraced(function* (file: FileSystem.File) {
+        let text = "";
+        while (true) {
+          const bytes = yield* file.readAlloc(LOG_READ_SIZE);
+          if (Option.isNone(bytes)) return text;
+          text += decoder.decode(bytes.value, { stream: true });
+        }
+      });
       const followRoll = Effect.gen(function* () {
-        const open = yield* Ref.get(current);
+        const open = yield* ScopedRef.get(current);
         const now = yield* fs.stat(path).pipe(Effect.option);
         if (
           Option.isNone(now) ||
@@ -247,13 +239,12 @@ export const runLogLines = (
         )
           return "";
         const rest = yield* drain(open.file);
-        yield* Scope.close(open.handle, Exit.void);
-        const next = yield* openFile;
-        yield* Ref.set(current, next);
+        yield* ScopedRef.set(current, openFile);
+        const next = yield* ScopedRef.get(current);
         return rest + (yield* drain(next.file));
       });
       const poll = Effect.gen(function* () {
-        const open = yield* Ref.get(current);
+        const open = yield* ScopedRef.get(current);
         const text = (yield* drain(open.file)) + (yield* followRoll);
         const lines = `${yield* Ref.get(partial)}${text}`.split("\n");
         yield* Ref.set(partial, lines.pop() ?? "");
@@ -288,10 +279,7 @@ const newRunId = () => RunId.make(randomBytes(4).toString("hex"));
 
 /** Sends `signal` to a pid, or to a process group when `pid` is negative. */
 const signal = (pid: number, name: NodeJS.Signals | 0) =>
-  Effect.try(() => process.kill(pid, name)).pipe(
-    Effect.option,
-    Effect.map(Option.isSome),
-  );
+  Effect.try(() => process.kill(pid, name)).pipe(Effect.isSuccess);
 
 const groupAlive = (group: number) => signal(-group, 0);
 
@@ -307,10 +295,11 @@ const output = Effect.fn("Server.output")(function* (
   return yield* spawner
     .string(ChildProcess.make(program, args, { stdin: "ignore" }))
     .pipe(
-      Effect.catch((error) =>
-        error.reason._tag === "NotFound"
-          ? Effect.fail(new ToolMissingError({ program }))
-          : Effect.succeed(""),
+      Effect.catchReason(
+        "PlatformError",
+        "NotFound",
+        () => Effect.fail(new ToolMissingError({ program })),
+        () => Effect.succeed(""),
       ),
     );
 });
@@ -483,18 +472,22 @@ const removeFiles = Effect.fn("Server.removeFiles")(function* (
       .pipe(Effect.ignore);
 });
 
-const waitUntil = <E, R>(
+const waitUntil = Effect.fnUntraced(function* <E, R>(
   check: Effect.Effect<boolean, E, R>,
   timeout: Duration.Duration,
-) =>
-  Effect.gen(function* () {
-    const deadline = DateTime.addDuration(yield* DateTime.now, timeout);
-    while (!(yield* check)) {
-      if (DateTime.isGreaterThan(yield* DateTime.now, deadline)) return false;
-      yield* Effect.sleep(POLL);
-    }
-    return true;
-  });
+) {
+  const deadline = DateTime.addDuration(yield* DateTime.now, timeout);
+  return yield* check.pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced(POLL),
+      until: (done) =>
+        done ||
+        DateTime.now.pipe(
+          Effect.map((now) => DateTime.isGreaterThan(now, deadline)),
+        ),
+    }),
+  );
+});
 
 const runNames = Effect.fn("Server.runNames")(function* (
   root: string,
@@ -578,7 +571,6 @@ export const run = Effect.fn("Server.run")(function* (
   launcher: Option.Option<Launcher>,
   command: readonly [string, ...string[]],
 ) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
   const runs = yield* at(root, files(name).runs);
   yield* fs.makeDirectory(runs, { recursive: true });
@@ -600,25 +592,23 @@ export const run = Effect.fn("Server.run")(function* (
   yield* log.write([startMarker(name, runId, startedAt, note, launcher)]);
 
   const [program, ...args] = command;
-  const child = yield* spawner.spawn(
-    ChildProcess.make(program, args, {
-      cwd: root,
-      env: {
-        RIGGING_ENDPOINT: yield* at(root, files(name).endpoint),
-        RIGGING_RUN: runId,
-        FORCE_COLOR: undefined,
-        NO_COLOR: "1",
-        // Each hides the apply lines `applyOf` reads; a flag in the command still can.
-        ALCHEMY_LOG_FORMAT: undefined,
-        ALCHEMY_LOG_LEVEL: undefined,
-      },
-      extendEnv: true,
-      detached: true,
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-    }),
-  );
+  const child = yield* ChildProcess.make(program, args, {
+    cwd: root,
+    env: {
+      RIGGING_ENDPOINT: yield* at(root, files(name).endpoint),
+      RIGGING_RUN: runId,
+      FORCE_COLOR: undefined,
+      NO_COLOR: "1",
+      // Each hides the apply lines `applyOf` reads; a flag in the command still can.
+      ALCHEMY_LOG_FORMAT: undefined,
+      ALCHEMY_LOG_LEVEL: undefined,
+    },
+    extendEnv: true,
+    detached: true,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const group = Number(child.pid);
   const pumping = yield* Stream.merge(
     lines(child.stdout),
@@ -662,9 +652,7 @@ export const run = Effect.fn("Server.run")(function* (
     endingOf(child),
     Fiber.join(pumping).pipe(
       Effect.andThen(Effect.never),
-      Effect.catch((error) =>
-        stopGroup.pipe(Effect.andThen(Effect.fail(error))),
-      ),
+      Effect.tapError(() => stopGroup),
     ),
   ).pipe(
     Effect.onInterrupt(() =>
@@ -914,34 +902,31 @@ export const start = Effect.fn("Server.start")(function* (
     agent: agentOf(process.env),
   };
   const runId = newRunId();
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const runner = yield* spawner.spawn(
-    ChildProcess.make(
-      "vpx",
-      [
-        process.argv[1] ?? "rigging",
-        "server",
-        "run",
-        name,
-        "--run",
-        runId,
-        ...Option.match(note, {
-          onNone: () => [],
-          onSome: (text) => ["--note", text],
-        }),
-        "--launcher",
-        Schema.encodeSync(LauncherJson)(launcher),
-        "--",
-        ...command,
-      ],
-      {
-        cwd: root,
-        detached: true,
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      },
-    ),
+  const runner = yield* ChildProcess.make(
+    "vpx",
+    [
+      process.argv[1] ?? "rigging",
+      "server",
+      "run",
+      name,
+      "--run",
+      runId,
+      ...Option.match(note, {
+        onNone: () => [],
+        onSome: (text) => ["--note", text],
+      }),
+      "--launcher",
+      Schema.encodeSync(LauncherJson)(launcher),
+      "--",
+      ...command,
+    ],
+    {
+      cwd: root,
+      detached: true,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    },
   );
   // The spawner kills a referenced child when the scope closes.
   yield* runner.unref;

@@ -1,9 +1,15 @@
+import * as path from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect } from "vite-plus/test";
 
 import { app } from "#rigging/core/app.ts";
 
-import { Event, lineOf, redactUrl } from "./logs.ts";
+import { Event, lineOf, makeAppender, redactUrl } from "./logs.ts";
 
 const event = (fields: Record<string, unknown>) =>
   Schema.decodeUnknownSync(Event)({
@@ -80,3 +86,25 @@ describe("lineOf", () => {
     expect(line).toContain(" | error | ");
   });
 });
+
+it.effect(
+  "retries a failed append and writes each event only once across overlapping polls",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const directory = path.join(root, "logs");
+      const out = path.join(directory, "events");
+      const append = yield* makeAppender("staging", out);
+      const first = event({});
+      const second = event({ $metadata: { id: "e2" }, source: "next" });
+      const failed = yield* Effect.flip(append(first.timestamp, [first]));
+      expect(failed.reason._tag).toBe("NotFound");
+      yield* fs.makeDirectory(directory);
+      yield* append(first.timestamp, [first, first]);
+      yield* append(first.timestamp, [first, second]);
+      expect(yield* fs.readFileString(out)).toBe(
+        `${lineOf("staging", first)}\n${lineOf("staging", second)}\n`,
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

@@ -11,12 +11,14 @@ import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Function from "effect/Function";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -26,9 +28,9 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 
 import { app } from "#rigging/core/app.ts";
+import { capture } from "#rigging/core/child-process.ts";
 import { runCommand } from "#rigging/core/command.ts";
 
 import {
@@ -113,8 +115,10 @@ export const buildDrift = (
 ): readonly string[] => [
   ...Record.keys(canonical.production_settings).filter(
     (key) =>
-      JSON.stringify(config.production_settings[key]) !==
-      JSON.stringify(canonical.production_settings[key]),
+      !Equal.equals(
+        config.production_settings[key],
+        canonical.production_settings[key],
+      ),
   ),
   ...(config.git_repository.branch === canonical.branch ? [] : ["branch"]),
   ...(config.previews_enabled === canonical.previews_enabled
@@ -141,21 +145,14 @@ export const buildPlan = (
   return settings.length > 0 ? [{ _tag: "Update", settings }] : [];
 };
 
-const describeStep =
-  (stage: Deployed) =>
-  (step: BuildStep): string => {
-    switch (step._tag) {
-      case "Create": {
-        return `create the ${stage} build configuration`;
-      }
-      case "Update": {
-        return `update ${step.settings.join(", ")} on the ${stage} build configuration`;
-      }
-      case "Delete": {
-        return `delete the ${stage} build configuration, which builds ${step.repoName}`;
-      }
-    }
-  };
+const describeStep = (stage: Deployed) =>
+  Match.typeTags<BuildStep, string>()({
+    Create: () => `create the ${stage} build configuration`,
+    Update: ({ settings }) =>
+      `update ${settings.join(", ")} on the ${stage} build configuration`,
+    Delete: ({ repoName }) =>
+      `delete the ${stage} build configuration, which builds ${repoName}`,
+  });
 
 export type StageVariable = Extract<StageFieldEnv, { readonly _tag: "Set" }>;
 
@@ -406,61 +403,54 @@ const ensureBuild = Effect.fn("DeployedStage.ensureBuild")(function* (
   tag: string,
 ) {
   const { canonical, repo, steps } = yield* readPlan(stage, Option.some(tag));
-  const apply = (step: BuildStep) => {
-    switch (step._tag) {
-      case "Create": {
-        return Effect.gen(function* () {
-          const ids = yield* githubIds(repo);
-          yield* cf([
-            "builds",
-            "workers",
-            "create",
-            tag,
-            "--body",
-            JSON.stringify({
-              script_tag: tag,
-              git_repository: {
-                provider_type: "github",
-                provider_account_id: String(ids.owner.id),
-                provider_account_name: ids.owner.login,
-                repo_id: String(ids.id),
-                repo_name: ids.name,
-                branch: canonical.branch,
-              },
-              production_settings: canonical.production_settings,
-              // The API requires previews' settings even with previews off.
-              previews_base_config: canonical.production_settings,
-              previews_enabled: canonical.previews_enabled,
+  const apply = Match.typeTags<BuildStep>()({
+    Create: Effect.fnUntraced(function* () {
+      const ids = yield* githubIds(repo);
+      yield* cf([
+        "builds",
+        "workers",
+        "create",
+        tag,
+        "--body",
+        JSON.stringify({
+          script_tag: tag,
+          git_repository: {
+            provider_type: "github",
+            provider_account_id: String(ids.owner.id),
+            provider_account_name: ids.owner.login,
+            repo_id: String(ids.id),
+            repo_name: ids.name,
+            branch: canonical.branch,
+          },
+          production_settings: canonical.production_settings,
+          // The API requires previews' settings even with previews off.
+          previews_base_config: canonical.production_settings,
+          previews_enabled: canonical.previews_enabled,
+        }),
+      ]).pipe(
+        Effect.mapError(
+          (error) =>
+            new StageError({
+              message: `${error.message}\nBuilds reaches ${repo.owner}/${repo.name} through the Cloudflare GitHub App, which needs access to it; only the owner can grant that`,
             }),
-          ]).pipe(
-            Effect.mapError(
-              (error) =>
-                new StageError({
-                  message: `${error.message}\nBuilds reaches ${repo.owner}/${repo.name} through the Cloudflare GitHub App, which needs access to it; only the owner can grant that`,
-                }),
-            ),
-          );
-        });
-      }
-      case "Update": {
-        return cf([
-          "builds",
-          "workers",
-          "edit",
-          tag,
-          "--body",
-          JSON.stringify({
-            git_repository: { branch: canonical.branch },
-            production_settings: canonical.production_settings,
-            previews_enabled: canonical.previews_enabled,
-          }),
-        ]);
-      }
-      case "Delete": {
-        return cf(["builds", "workers", "delete", tag, "--force"]);
-      }
-    }
-  };
+        ),
+      );
+    }),
+    Update: () =>
+      cf([
+        "builds",
+        "workers",
+        "edit",
+        tag,
+        "--body",
+        JSON.stringify({
+          git_repository: { branch: canonical.branch },
+          production_settings: canonical.production_settings,
+          previews_enabled: canonical.previews_enabled,
+        }),
+      ]),
+    Delete: () => cf(["builds", "workers", "delete", tag, "--force"]),
+  });
   yield* Effect.forEach(
     steps,
     (step) =>
@@ -800,31 +790,20 @@ const plan = Effect.fn("DeployedStage.plan")(function* (
   stage: Deployed,
   variables: readonly StageVariable[],
 ) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const failed = () => new StageError({ message: "cannot run alchemy plan" });
-  const handle = yield* spawner
-    .spawn(
-      ChildProcess.make("alchemy", ["plan", "--stage", stage], {
-        cwd: app().root,
-        stdin: "ignore",
-        env: { ...alchemyEnv(variables, "check"), NO_COLOR: "1" },
-        extendEnv: true,
-      }),
-    )
-    .pipe(Effect.mapError(failed));
-  const [stdout, stderr] = yield* Effect.all(
-    [
-      Stream.mkString(Stream.decodeText(handle.stdout)),
-      Stream.mkString(Stream.decodeText(handle.stderr)),
-    ],
-    { concurrency: "unbounded" },
+  const { stdout, stderr, exitCode } = yield* capture(
+    ChildProcess.make("alchemy", ["plan", "--stage", stage], {
+      cwd: app().root,
+      stdin: "ignore",
+      env: { ...alchemyEnv(variables, "check"), NO_COLOR: "1" },
+      extendEnv: true,
+    }),
   ).pipe(Effect.mapError(failed));
-  const exitCode = yield* handle.exitCode.pipe(Effect.mapError(failed));
   return {
     ok: exitCode === ChildProcessSpawner.ExitCode(0),
     output: `${stdout}${stderr}`,
   };
-}, Effect.scoped);
+});
 
 export const check = Effect.fn("DeployedStage.check")(function* (
   stage: Deployed,
