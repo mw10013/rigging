@@ -151,14 +151,15 @@ const permits: Record.ReadonlyRecord<
 > = {
   builds: { commands: ["deploy"], stages: Deployed.literals },
   check: { commands: ["plan"], stages: Deployed.literals },
+  destroy: { commands: ["destroy"], stages: Deployed.literals },
   reset: { commands: ["destroy"], stages: ResettableDeployed.literals },
   up: { commands: ["deploy"], stages: Deployed.literals },
 };
 
 const isStageRun = Schema.is(StageRun);
 
-const ONLY_RESET_DESTROYS =
-  "only vp run stage reset staging destroys a deployed stage, and nothing destroys production";
+const ONLY_STAGE_DESTROYS =
+  "only vp run stage destroy (or reset for staging) destroys a deployed stage";
 
 /**
  * Why Alchemy must not run `command` on `stage` here, or `None`. Workers Builds deploys the stage
@@ -191,7 +192,7 @@ export const deployedRunRefusal = (
   if (run === undefined)
     return Option.some(
       command === "destroy"
-        ? `${stage} is not destroyed by hand: ${ONLY_RESET_DESTROYS}`
+        ? `${stage} is not destroyed by hand: ${ONLY_STAGE_DESTROYS}`
         : `${stage} runs only in Workers Builds: push to ${branch} to deploy it. Plan it with vp run stage check ${stage}`,
     );
   const permit = permits[run];
@@ -203,7 +204,7 @@ export const deployedRunRefusal = (
     return Option.none();
   const who = run === "builds" ? "Workers Builds" : `vp run stage ${run}`;
   return Option.some(
-    `${who} runs alchemy ${permit.commands.join(" or ")} on ${permit.stages.join(" or ")}, not alchemy ${command ?? "(no command)"} on ${stage}${command === "destroy" ? `: ${ONLY_RESET_DESTROYS}` : ""}`,
+    `${who} runs alchemy ${permit.commands.join(" or ")} on ${permit.stages.join(" or ")}, not alchemy ${command ?? "(no command)"} on ${stage}${command === "destroy" ? `: ${ONLY_STAGE_DESTROYS}` : ""}`,
   );
 };
 
