@@ -77,6 +77,18 @@ layer(NodeServices.layer)("Project.version", (it) => {
     ),
   );
 
+  it.effect("reads catalog:default from the top-level catalog", () =>
+    withProject({ dependencies: { effect: "catalog:default" } }, (root) =>
+      Effect.gen(function* () {
+        fs.writeFileSync(
+          path.join(root, "pnpm-workspace.yaml"),
+          "catalog:\n  effect: 4.1.4\n",
+        );
+        expect(yield* Project.version(root, "effect")).toBe("4.1.4");
+      }),
+    ),
+  );
+
   it.effect("names the package when it is not declared", () =>
     withProject({ dependencies: { xstate: "5.0.0" } }, (root) =>
       Effect.gen(function* () {

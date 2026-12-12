@@ -365,7 +365,7 @@ describe("rigging refs project", () => {
   );
 
   it(
-    "shares one refs folder beside a bare repository's worktrees",
+    "refuses a bare repository's worktrees, which have no main checkout",
     () => {
       const layout = path.join(scratch, "layout");
       fs.mkdirSync(layout);
@@ -379,30 +379,34 @@ describe("rigging refs project", () => {
       );
       const worktree = path.join(layout, "main");
       git(path.join(layout, ".bare"), "worktree", "add", "-q", worktree);
-      snapshot(path.join(layout, "refs"), "effect");
+      const before = tree(layout);
 
-      const synced = rigging(worktree, "sync", "project", "effect");
-      expect(synced.code).toBe(0);
-      expect(synced.stdout).toContain("effect: ok");
-      expect(fs.readlinkSync(path.join(worktree, "refs"))).toBe(
-        path.join(layout, "refs"),
+      const refused = rigging(worktree, "sync", "project", "effect");
+      expect(refused.code).toBe(1);
+      expect(refused.output).toContain(
+        `${worktree} belongs to a bare repository, which has no main checkout to hold refs/`,
       );
+      expect(tree(layout)).toEqual(before);
     },
     TIMEOUT,
   );
 
   it(
-    "refuses to sync while a worktree pins a different version",
+    "reuses a matching snapshot, but refuses to replace one another worktree still pins",
     () => {
       snapshot(refs, "effect");
       const worktree = path.join(scratch, "worktree");
       git(checkout, "worktree", "add", "-q", worktree);
       pin(worktree, "4.1.5");
+      expect(rigging(checkout, "sync", "project", "effect").stdout).toContain(
+        "effect: ok",
+      );
+      pin(checkout, "4.1.6");
 
       const refused = rigging(checkout, "sync", "project", "effect");
       expect(refused.code).toBe(1);
       expect(refused.output).toContain(
-        `${worktree} pins effect 4.1.5; refusing to replace shared refs with 4.1.4`,
+        `${worktree} pins effect 4.1.5; refusing to replace shared refs with 4.1.6`,
       );
     },
     TIMEOUT,
@@ -436,6 +440,13 @@ describe("rigging refs project", () => {
       expect(
         fs.existsSync(path.join(superproject, ".git", "modules", "refs")),
       ).toBe(false);
+
+      const worktree = path.join(scratch, "submodule-worktree");
+      git(submodule, "worktree", "add", "-q", worktree);
+      expect(rigging(worktree, "sync", "project", "effect").code).toBe(0);
+      expect(fs.readlinkSync(path.join(worktree, "refs"))).toBe(
+        path.join(submodule, "refs"),
+      );
     },
     TIMEOUT,
   );

@@ -426,8 +426,13 @@ export const status = Effect.fn("Global.status")(function* (
   root: string,
   name: GlobalName,
 ) {
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const destination = path.join(path.resolve(root), name);
+  const resolved = path.resolve(root);
+  const destination = path.join(
+    (yield* fs.exists(resolved)) ? yield* fs.realPath(resolved) : resolved,
+    name,
+  );
   const found = yield* classify(destination);
   const state =
     found._tag === "Missing"

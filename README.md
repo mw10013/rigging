@@ -98,6 +98,7 @@ project` adds `/refs` to `.gitignore`, creates `refs/`, and downloads each relea
 `refs/<name>/`. A snapshot that matches its pin is reused. A linked worktree gets a `refs` symlink
 to the main checkout's `refs/`, so every worktree shares one copy. `sync` refuses while another
 worktree pins a different version, and never replaces a `refs/<name>` it did not create.
+A worktree of a bare repository is refused, since it has no main checkout to hold `refs/`.
 `-p <dir>` points at another project's repository root; pins come from the `package.json` there.
 A sync from a linked worktree also adds `/refs` to the repository's `.git/info/exclude`, so the
 main checkout's `refs/` stays untracked.

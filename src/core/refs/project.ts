@@ -90,6 +90,36 @@ const decode = <A, I>(schema: Schema.Codec<A, I>, input: I, file: string) =>
     Effect.mapError(() => new RefError({ message: `Invalid ${file}` })),
   );
 
+const mainCheckout = Effect.fn("Project.mainCheckout")(function* (
+  root: string,
+  common: string,
+) {
+  const path = yield* Path.Path;
+  const worktree = yield* Process.run(root, "git", [
+    "--git-dir",
+    common,
+    "config",
+    "--get",
+    "core.worktree",
+  ]).pipe(Effect.option);
+  if (Option.isSome(worktree)) return path.resolve(common, worktree.value);
+  const bare = yield* Process.run(root, "git", [
+    "--git-dir",
+    common,
+    "rev-parse",
+    "--is-bare-repository",
+  ]);
+  if (bare === "true")
+    return yield* new RefError({
+      message: `${root} belongs to a bare repository, which has no main checkout to hold refs/`,
+    });
+  if (path.basename(common) !== ".git")
+    return yield* new RefError({
+      message: `Cannot find the main checkout of ${root} from its Git directory ${common}`,
+    });
+  return path.dirname(common);
+});
+
 const checkout = Effect.fn("Project.checkout")(function* (directory: string) {
   const path = yield* Path.Path;
   const root = yield* Process.run(directory, "git", [
@@ -101,11 +131,7 @@ const checkout = Effect.fn("Project.checkout")(function* (directory: string) {
     "--path-format=absolute",
     "--git-common-dir",
   ]);
-  const superproject = yield* Process.run(root, "git", [
-    "rev-parse",
-    "--show-superproject-working-tree",
-  ]);
-  const main = superproject === "" ? path.dirname(common) : root;
+  const main = yield* mainCheckout(root, common);
   return {
     root,
     main,
@@ -160,7 +186,7 @@ export const version = Effect.fn("Project.version")(function* (
     );
     const catalog = pin.slice("catalog:".length);
     pin = (
-      catalog === ""
+      catalog === "" || catalog === "default"
         ? (workspace.catalog ?? workspace.catalogs?.default)
         : workspace.catalogs?.[catalog]
     )?.[dependency];
@@ -228,11 +254,18 @@ const init = Effect.fn("Project.init")(function* (directory: string) {
   const before = (yield* fs.exists(ignore))
     ? yield* fs.readFileString(ignore)
     : "";
-  const lines = before.split("\n");
-  const after = lines.includes("/refs")
+  const lines = new Set(before.split("\n").map((line) => line.trimEnd()));
+  const after = lines.has("/refs")
     ? before
-    : lines.includes("/refs/")
-      ? lines.map((line) => (line === "/refs/" ? "/refs" : line)).join("\n")
+    : lines.has("/refs/")
+      ? before
+          .split("\n")
+          .map((line) =>
+            line.trimEnd() === "/refs/"
+              ? line.replace("/refs/", "/refs")
+              : line,
+          )
+          .join("\n")
       : `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}/refs\n`;
   if (after !== before) yield* fs.writeFileString(ignore, after);
   yield* fs.makeDirectory(project.refs, { recursive: true });
@@ -245,7 +278,7 @@ const init = Effect.fn("Project.init")(function* (directory: string) {
     const excluded = (yield* fs.exists(exclude))
       ? yield* fs.readFileString(exclude)
       : "";
-    if (!excluded.split("\n").includes("/refs")) {
+    if (!excluded.split("\n").some((line) => line.trimEnd() === "/refs")) {
       yield* fs.makeDirectory(path.dirname(exclude), { recursive: true });
       yield* fs.writeFileString(
         exclude,
@@ -330,11 +363,6 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  yield* requireCompatibleWorktrees(
-    project.root,
-    project.version,
-    project.reference,
-  );
   yield* fs.makeDirectory(project.refs, { recursive: true });
   const destination = path.join(project.refs, project.reference);
   const snapshot = yield* readSnapshot(project);
@@ -349,6 +377,11 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
       message: `${destination} is unmanaged; refusing to replace it`,
     });
   }
+  yield* requireCompatibleWorktrees(
+    project.root,
+    project.version,
+    project.reference,
+  );
   const tag = tagRef(project.reference, project.version);
   const commit = yield* Process.run(project.root, "git", [
     "ls-remote",
@@ -427,11 +460,12 @@ const withWorktreeLock = <A, E, R>(refs: string, use: Effect.Effect<A, E, R>) =>
     const lock = path.join(refs, ".sync-lock");
     return yield* Effect.acquireUseRelease(
       fs.makeDirectory(lock).pipe(
-        Effect.mapError(
-          () =>
-            new RefError({
-              message: `Cannot acquire ${lock}; another sync may be running. If a previous process crashed, remove this directory before retrying.`,
-            }),
+        Effect.mapError((error) =>
+          error.reason._tag === "AlreadyExists"
+            ? new RefError({
+                message: `Cannot acquire ${lock}; another sync may be running. If a previous process crashed, remove this directory before retrying.`,
+              })
+            : error,
         ),
       ),
       () => use,
