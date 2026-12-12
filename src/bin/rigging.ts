@@ -17,6 +17,8 @@ else if (group === "local")
   runCli((await import("#rigging/cloudflare/local.ts")).command, args);
 else if (group === "logs")
   runCli((await import("#rigging/cloudflare/logs.ts")).command, args);
+else if (group === "refs")
+  runCli((await import("#rigging/core/refs/command.ts")).command, args);
 else {
   process.stderr.write(
     [
@@ -26,6 +28,7 @@ else {
       "  local    this checkout's dev and e2e stages: start a server, destroy a stage (Cloudflare)",
       "  stage    staging and production deploys on Workers Builds (Cloudflare)",
       "  logs     a deployed stage's Worker logs (Cloudflare)",
+      "  refs     reading copies of dependency and tool sources: status and sync",
       "",
     ].join("\n"),
   );

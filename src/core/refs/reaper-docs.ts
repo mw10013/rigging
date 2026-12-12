@@ -22,7 +22,7 @@ export class ReaperDocsError extends Schema.TaggedError<ReaperDocsError>()(
 ) {}
 
 const ORIGIN = "https://www.reaper.fm";
-const USER_AGENT = "tools/refs-reaper-docs";
+const USER_AGENT = "rigging/refs-reaper-docs";
 const CONCURRENCY = 4;
 const API_PAGE = "/sdk/reascript/reascripthelp.html";
 const USER_GUIDES_PAGE = "/userguide.php";
@@ -571,7 +571,7 @@ const readme = (
   [
     "# REAPER documentation",
     "",
-    `Fetched ${fetchedAt}${version === undefined ? "" : ` for REAPER v${version}`} by \`vpx ~/Projects/tools/refs.ts sync reaper-docs\`. A sync replaces this directory; keep no edits here.`,
+    `Fetched ${fetchedAt}${version === undefined ? "" : ` for REAPER v${version}`} by \`vp exec rigging refs sync global reaper-docs\`. A sync replaces this directory; keep no edits here.`,
     "",
     "## Official (Cockos)",
     "",

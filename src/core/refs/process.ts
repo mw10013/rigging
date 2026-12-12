@@ -4,9 +4,12 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-class ProcessError extends Schema.TaggedError<ProcessError>()("ProcessError", {
-  message: Schema.String,
-}) {}
+export class ProcessError extends Schema.TaggedError<ProcessError>()(
+  "ProcessError",
+  {
+    message: Schema.String,
+  },
+) {}
 
 export const run = Effect.fn("Process.run")(function* (
   directory: string,

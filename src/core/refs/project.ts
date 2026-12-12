@@ -201,7 +201,7 @@ const verifyLink = Effect.fn("Project.verifyLink")(function* (project: {
     Effect.mapError(
       () =>
         new RefError({
-          message: `${link} must link to ${project.refs}; run refs init`,
+          message: `${link} must link to ${project.refs}; run \`rigging refs sync project\``,
         }),
     ),
   );
@@ -211,7 +211,7 @@ const verifyLink = Effect.fn("Project.verifyLink")(function* (project: {
     });
 });
 
-export const init = Effect.fn("Project.init")(function* (directory: string) {
+const init = Effect.fn("Project.init")(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const project = yield* checkout(directory);

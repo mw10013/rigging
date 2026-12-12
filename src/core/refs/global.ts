@@ -1,30 +1,81 @@
+/**
+ * Global references: sources shared by every project, in one directory the user chooses.
+ * Tool sources match the installed tool's version; docs and branch archives refresh on every
+ * sync.
+ *
+ * @module
+ */
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
-import * as M4lDocs from "./m4l-docs.ts";
 import * as Process from "./process.ts";
-import * as ReaperDocs from "./reaper-docs.ts";
+import type { ReaperDocsError } from "./reaper-docs.ts";
 
-class SharedRefError extends Schema.TaggedError<SharedRefError>()(
-  "SharedRefError",
+class GlobalRefError extends Schema.TaggedError<GlobalRefError>()(
+  "GlobalRefError",
   {
     message: Schema.String,
   },
 ) {}
 
-/** Shared sources live beside tools, independent of the current project. */
-export const directory = Effect.gen(function* () {
+const Settings = Schema.fromJsonString(
+  Schema.Struct({ directory: Schema.String }),
+);
+
+/** The user's saved settings: `$XDG_CONFIG_HOME/rigging/refs.json`, else `~/.config/rigging/refs.json`. */
+export const settingsFile = Effect.gen(function* () {
   const path = yield* Path.Path;
-  const file = yield* path.fromFileUrl(new URL(import.meta.url));
-  return path.resolve(path.dirname(file), "../../..");
+  const xdg = yield* Config.option(Config.String("XDG_CONFIG_HOME"));
+  const base = yield* Option.match(
+    Option.filter(xdg, (value) => value !== ""),
+    {
+      onSome: Effect.succeed,
+      onNone: () =>
+        Config.String("HOME").pipe(
+          Effect.map((home) => path.join(home, ".config")),
+        ),
+    },
+  );
+  return path.join(base, "rigging", "refs.json");
+});
+
+/** The global directory: `--directory` when given, else the saved setting; never a guess. */
+export const directory = Effect.fn("Global.directory")(function* (
+  flag: Option.Option<string>,
+) {
+  const path = yield* Path.Path;
+  if (Option.isSome(flag)) return path.resolve(flag.value);
+  const fs = yield* FileSystem.FileSystem;
+  const file = yield* settingsFile;
+  if (!(yield* fs.exists(file)))
+    return yield* new GlobalRefError({
+      message: `No global refs directory: pass --directory <path>, or save {"directory": "<absolute path>"} in ${file}`,
+    });
+  const settings = yield* Schema.decodeEffect(Settings)(
+    yield* fs.readFileString(file),
+  ).pipe(
+    Effect.mapError(
+      () =>
+        new GlobalRefError({
+          message: `Invalid ${file}: expected {"directory": "<absolute path>"}`,
+        }),
+    ),
+  );
+  if (!path.isAbsolute(settings.directory))
+    return yield* new GlobalRefError({
+      message: `${file}: directory must be an absolute path, got ${settings.directory}`,
+    });
+  return settings.directory;
 });
 
 /** Stage archives before replacing disposable reading copies. */
-const replace = Effect.fn("Shared.replace")(function* <A, E, R>(
+const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   root: string,
   name: string,
   fill: (contents: string) => Effect.Effect<A, E, R>,
@@ -35,15 +86,15 @@ const replace = Effect.fn("Shared.replace")(function* <A, E, R>(
   const destination = path.join(yield* fs.realPath(root), name);
   if ((yield* fs.readDirectory(path.dirname(destination))).includes(name)) {
     if (Option.isSome(yield* fs.readLink(destination).pipe(Effect.option)))
-      return yield* new SharedRefError({
+      return yield* new GlobalRefError({
         message: `${destination} is a symlink; refusing to replace it`,
       });
     if ((yield* fs.stat(destination)).type !== "Directory")
-      return yield* new SharedRefError({
+      return yield* new GlobalRefError({
         message: `${destination} is not a directory; refusing to replace it`,
       });
     if ((yield* fs.readDirectory(destination)).includes(".git"))
-      return yield* new SharedRefError({
+      return yield* new GlobalRefError({
         message: `${destination} is a Git checkout; refusing to replace it`,
       });
   }
@@ -77,7 +128,7 @@ const download = (root: string, name: string, url: string) =>
   replace(
     root,
     name,
-    Effect.fn("Shared.download")(function* (contents: string) {
+    Effect.fn("Global.download")(function* (contents: string) {
       const fs = yield* FileSystem.FileSystem;
       const archive = yield* fs.makeTempFileScoped();
       yield* Process.run(root, "curl", ["-fsSL", url, "-o", archive]);
@@ -91,39 +142,30 @@ const download = (root: string, name: string, url: string) =>
     }),
   );
 
-export const m4lDocsStatus = (root: string) => presence(root, "m4l-docs");
-export const m4lDocsSync = (root: string) =>
-  replace(root, "m4l-docs", M4lDocs.downloadInto).pipe(
-    Effect.map(
-      (destination) =>
-        `m4l-docs: downloaded Max for Live docs (${destination})`,
+/** linkedom and turndown are optional peers, so the REAPER converter loads only for its own sync. */
+const reaperDocsSync = (root: string) =>
+  Effect.tryPromise({
+    try: () => import("./reaper-docs.ts"),
+    catch: () =>
+      new GlobalRefError({
+        message:
+          "reaper-docs needs linkedom and turndown; add them to the project with `vp add -D linkedom turndown`",
+      }),
+  }).pipe(
+    Effect.flatMap((ReaperDocs) =>
+      replace(root, "reaper-docs", ReaperDocs.downloadInto),
     ),
-  );
-
-export const reaperDocsStatus = (root: string) => presence(root, "reaper-docs");
-export const reaperDocsSync = (root: string) =>
-  replace(root, "reaper-docs", ReaperDocs.downloadInto).pipe(
     Effect.map(
       (destination) =>
         `reaper-docs: downloaded REAPER API, SDK, guides and community docs (${destination})`,
     ),
   );
 
-const presence = Effect.fn("Shared.presence")(function* (
-  root: string,
-  name: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const destination = path.join(path.resolve(root), name);
-  return `${name}: ${(yield* fs.exists(destination)) ? "present" : "missing"} (${destination})`;
-});
+const VERSION = Schema.String.check(
+  Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u),
+);
 
-export const chromeDevtoolsStatus = (root: string) =>
-  presence(root, "chrome-devtools");
-export const t3Status = (root: string) => presence(root, "t3code");
-
-const installedVersionSync = Effect.fn("Shared.installedVersionSync")(
+const installedVersionSync = Effect.fn("Global.installedVersionSync")(
   function* (
     root: string,
     name: string,
@@ -135,22 +177,16 @@ const installedVersionSync = Effect.fn("Shared.installedVersionSync")(
     const output = yield* Process.run(".", executable, args).pipe(
       Effect.mapError(
         () =>
-          new SharedRefError({
-            message: `Cannot read the installed ${name} version`,
+          new GlobalRefError({
+            message: `Cannot read the installed ${name} version; ensure \`${executable} ${args.join(" ")}\` works on your PATH`,
           }),
       ),
     );
-    const version = yield* Schema.decodeUnknownEffect(
-      Schema.String.check(
-        Schema.isPattern(
-          /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u,
-        ),
-      ),
-    )(output).pipe(
+    const version = yield* Schema.decodeUnknownEffect(VERSION)(output).pipe(
       Effect.mapError(
         () =>
-          new SharedRefError({
-            message: `Could not parse the installed ${name} version`,
+          new GlobalRefError({
+            message: `Could not parse the version reported by \`${executable} ${args.join(" ")}\``,
           }),
       ),
     );
@@ -163,27 +199,17 @@ const installedVersionSync = Effect.fn("Shared.installedVersionSync")(
   },
 );
 
-export const chromeDevtoolsSync = (root: string) =>
-  installedVersionSync(
-    root,
-    "chrome-devtools",
-    "chrome-devtools",
-    ["--version"],
-    "ChromeDevTools/chrome-devtools-mcp",
-    "chrome-devtools-mcp-v",
-  );
-
 /** `t3 --version` prints e.g. `t3 v0.1.12-nightly.20261124.5204`. */
 export const t3Version = (output: string) =>
   /^t3 v(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/u.exec(
     output,
   )?.groups?.version;
 
-export const t3Sync = Effect.fn("Shared.t3Sync")(function* (root: string) {
+const t3Sync = Effect.fn("Global.t3Sync")(function* (root: string) {
   const output = yield* Process.run(".", "t3", ["--version"]).pipe(
     Effect.mapError(
       () =>
-        new SharedRefError({
+        new GlobalRefError({
           message:
             "Cannot read the installed T3 Code version; ensure `t3 --version` works on your PATH",
         }),
@@ -191,7 +217,7 @@ export const t3Sync = Effect.fn("Shared.t3Sync")(function* (root: string) {
   );
   const version = t3Version(output);
   if (version === undefined)
-    return yield* new SharedRefError({
+    return yield* new GlobalRefError({
       message: "Could not parse the version reported by `t3 --version`",
     });
   const destination = yield* download(
@@ -202,20 +228,16 @@ export const t3Sync = Effect.fn("Shared.t3Sync")(function* (root: string) {
   return `t3code: downloaded ${version} (${destination})`;
 });
 
-export const hledgerStatus = (root: string) => presence(root, "hledger");
-
 /** `hledger --version` prints e.g. `hledger 1.52.4, mac-aarch64` or `hledger 2.0, mac-aarch64`. */
 export const hledgerVersion = (output: string) =>
   /^hledger (?<version>\d+\.\d+(?:\.\d+)*)(?:[,\s]|$)/u.exec(output)?.groups
     ?.version;
 
-export const hledgerSync = Effect.fn("Shared.hledgerSync")(function* (
-  root: string,
-) {
+const hledgerSync = Effect.fn("Global.hledgerSync")(function* (root: string) {
   const output = yield* Process.run(".", "hledger", ["--version"]).pipe(
     Effect.mapError(
       () =>
-        new SharedRefError({
+        new GlobalRefError({
           message:
             "Cannot read the installed hledger version; ensure `hledger --version` works on your PATH",
         }),
@@ -223,7 +245,7 @@ export const hledgerSync = Effect.fn("Shared.hledgerSync")(function* (
   );
   const version = hledgerVersion(output);
   if (version === undefined)
-    return yield* new SharedRefError({
+    return yield* new GlobalRefError({
       message: "Could not parse the version reported by `hledger --version`",
     });
   const destination = yield* download(
@@ -234,69 +256,21 @@ export const hledgerSync = Effect.fn("Shared.hledgerSync")(function* (
   return `hledger: downloaded ${version} (${destination})`;
 });
 
-export const cloudflareStatus = (root: string) =>
-  presence(root, "cloudflare-docs");
-
-export const cloudflareCliStatus = (root: string) =>
-  presence(root, "cloudflare-cli");
-
-export const cloudflareCliSync = Effect.fn("Shared.cloudflareCliSync")(
-  function* (root: string) {
-    const output = yield* Process.run(".", "cf", ["--version"]).pipe(
-      Effect.mapError(
-        () =>
-          new SharedRefError({
-            message: "Cannot read the installed CF version",
-          }),
-      ),
-    );
-    const version = yield* Schema.decodeUnknownEffect(
-      Schema.String.check(
-        Schema.isPattern(
-          /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u,
-        ),
-      ),
-    )(output).pipe(
-      Effect.mapError(
-        () =>
-          new SharedRefError({
-            message: "Could not parse the version reported by `cf --version`",
-          }),
-      ),
-    );
-    const destination = yield* download(
-      root,
-      "cloudflare-cli",
-      `https://codeload.github.com/cloudflare/cf/tar.gz/refs/tags/cf@${version}`,
-    );
-    return `cloudflare-cli: downloaded ${version} (${destination})`;
-  },
-);
-
-export const cloudflareSync = Effect.fn("Shared.cloudflareSync")(function* (
+const branchSync = (
   root: string,
-) {
-  const destination = yield* download(
+  name: string,
+  repository: string,
+  branch: string,
+) =>
+  download(
     root,
-    "cloudflare-docs",
-    "https://codeload.github.com/cloudflare/cloudflare-docs/tar.gz/refs/heads/production",
+    name,
+    `https://codeload.github.com/${repository}/tar.gz/refs/heads/${branch}`,
+  ).pipe(
+    Effect.map(
+      (destination) => `${name}: downloaded ${branch} (${destination})`,
+    ),
   );
-  return `cloudflare-docs: downloaded production (${destination})`;
-});
-
-export const cursorPluginsStatus = (root: string) =>
-  presence(root, "cursor-plugins");
-
-export const cursorPluginsSync = Effect.fn("Shared.cursorPluginsSync")(
-  function* (root: string) {
-    const destination = yield* download(
-      root,
-      "cursor-plugins",
-      "https://codeload.github.com/cursor/plugins/tar.gz/refs/heads/main",
-    );
-    return `cursor-plugins: downloaded main (${destination})`;
-  },
-);
 
 const Toolchain = Schema.fromJsonString(
   Schema.Struct({
@@ -318,12 +292,9 @@ const TOOLCHAIN_REPOSITORIES = {
   vite: "vitejs/vite",
   vitest: "vitest-dev/vitest",
 } as const;
-export type Tool = keyof typeof TOOLCHAIN_REPOSITORIES;
+type Tool = keyof typeof TOOLCHAIN_REPOSITORIES;
 
-export const toolchainStatus = (root: string, tool: Tool) =>
-  presence(root, tool);
-
-export const toolchainSync = Effect.fn("Shared.toolchainSync")(function* (
+const toolchainSync = Effect.fn("Global.toolchainSync")(function* (
   root: string,
   tool: Tool,
 ) {
@@ -340,7 +311,7 @@ export const toolchainSync = Effect.fn("Shared.toolchainSync")(function* (
   );
   const entry = candidates[0];
   if (entry === undefined)
-    return yield* new SharedRefError({
+    return yield* new GlobalRefError({
       message: "Global vp CLI was not found on PATH",
     });
   const executable = path.join(entry, path.sep === "\\" ? "vp.exe" : "vp");
@@ -352,7 +323,7 @@ export const toolchainSync = Effect.fn("Shared.toolchainSync")(function* (
   const toolchain = yield* Schema.decodeUnknownEffect(Toolchain)(output).pipe(
     Effect.mapError(
       () =>
-        new SharedRefError({
+        new GlobalRefError({
           message: "Cannot decode `vp toolchain --global --json`",
         }),
     ),
@@ -361,16 +332,10 @@ export const toolchainSync = Effect.fn("Shared.toolchainSync")(function* (
     tool === "vite-plus"
       ? toolchain.source.vitePlusVersion
       : toolchain.nodes.find((node) => node.id === tool)?.version;
-  const version = yield* Schema.decodeUnknownEffect(
-    Schema.String.check(
-      Schema.isPattern(
-        /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u,
-      ),
-    ),
-  )(candidate).pipe(
+  const version = yield* Schema.decodeUnknownEffect(VERSION)(candidate).pipe(
     Effect.mapError(
       () =>
-        new SharedRefError({
+        new GlobalRefError({
           message: `Global Vite+ did not report a release version for ${tool}`,
         }),
     ),
@@ -381,4 +346,86 @@ export const toolchainSync = Effect.fn("Shared.toolchainSync")(function* (
     `https://codeload.github.com/${TOOLCHAIN_REPOSITORIES[tool]}/tar.gz/refs/tags/v${version}`,
   );
   return `${tool}: downloaded ${version} from global Vite+ toolchain (${destination})`;
+});
+
+/** Each global reference's sync, by the directory name it fills under the global directory. */
+/** The global references, in the order `--all` syncs them. */
+export const names = [
+  "cloudflare-docs",
+  "cloudflare-cli",
+  "chrome-devtools",
+  "t3code",
+  "cursor-plugins",
+  "reaper-docs",
+  "hledger",
+  "vite-plus",
+  "vite",
+  "vitest",
+] as const;
+export type GlobalName = (typeof names)[number];
+
+type SyncError =
+  | GlobalRefError
+  | Process.ProcessError
+  | ReaperDocsError
+  | PlatformError.PlatformError
+  | Config.ConfigError;
+
+const syncs: Record<
+  GlobalName,
+  (
+    root: string,
+  ) => Effect.Effect<
+    string,
+    SyncError,
+    FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+  >
+> = {
+  "cloudflare-docs": (root: string) =>
+    branchSync(
+      root,
+      "cloudflare-docs",
+      "cloudflare/cloudflare-docs",
+      "production",
+    ),
+  "cloudflare-cli": (root: string) =>
+    installedVersionSync(
+      root,
+      "cloudflare-cli",
+      "cf",
+      ["--version"],
+      "cloudflare/cf",
+      "cf@",
+    ),
+  "chrome-devtools": (root: string) =>
+    installedVersionSync(
+      root,
+      "chrome-devtools",
+      "chrome-devtools",
+      ["--version"],
+      "ChromeDevTools/chrome-devtools-mcp",
+      "chrome-devtools-mcp-v",
+    ),
+  t3code: t3Sync,
+  "cursor-plugins": (root: string) =>
+    branchSync(root, "cursor-plugins", "cursor/plugins", "main"),
+  "reaper-docs": reaperDocsSync,
+  hledger: hledgerSync,
+  "vite-plus": (root: string) => toolchainSync(root, "vite-plus"),
+  vite: (root: string) => toolchainSync(root, "vite"),
+  vitest: (root: string) => toolchainSync(root, "vitest"),
+};
+
+/** Download `name` into `root`, replacing the previous copy. */
+export const sync = (root: string, name: GlobalName) => syncs[name](root);
+
+/** Whether `name` is present under `root`; reads only. */
+export const status = Effect.fn("Global.status")(function* (
+  root: string,
+  name: GlobalName,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const destination = path.join(path.resolve(root), name);
+  return `${name}: ${(yield* fs.exists(destination)) ? "present" : "missing"} (${destination})`;
 });
