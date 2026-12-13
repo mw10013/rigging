@@ -124,27 +124,82 @@ const mainOf = (facts: GitFacts, path: Path.Path) => {
 export const locate = (
   facts: GitFacts,
   path: Path.Path,
-): Result.Result<Checkout, RefError> =>
-  Option.match(mainOf(facts, path), {
-    onNone: () =>
-      Result.fail(
-        new RefError({
-          message: `${facts.root} belongs to a bare repository, which has no main checkout to hold refs/`,
-        }),
-      ),
-    onSome: (main): Result.Result<Checkout, RefError> => {
-      const refs = path.join(main, "refs");
-      return Result.succeed(
-        main === facts.root
-          ? { _tag: "Main", root: facts.root, refs }
-          : {
-              _tag: "Linked",
-              root: facts.root,
-              main,
-              common: facts.common,
-              refs,
-            },
-      );
+): Result.Result<Checkout, RefError> => {
+  const main = mainOf(facts, path);
+  if (Option.isNone(main))
+    return Result.fail(
+      new RefError({
+        message: `${facts.root} belongs to a bare repository, which has no main checkout to hold refs/`,
+      }),
+    );
+  const refs = path.join(main.value, "refs");
+  return Result.succeed(
+    main.value === facts.root
+      ? { _tag: "Main", root: facts.root, refs }
+      : {
+          _tag: "Linked",
+          root: facts.root,
+          main: main.value,
+          common: facts.common,
+          refs,
+        },
+  );
+};
+
+export type Found =
+  | { readonly _tag: "Missing" }
+  | { readonly _tag: "Unmanaged" }
+  | { readonly _tag: "Snapshot"; readonly snapshot: Snapshot };
+
+export interface Want {
+  readonly repository: string;
+  readonly version: string;
+}
+
+const matches = (snapshot: Snapshot, want: Want) =>
+  snapshot.repository === want.repository && snapshot.version === want.version;
+
+export const describe = (reference: Reference, found: Found, want: Want) =>
+  Match.valueTags(found, {
+    Missing: () => `${reference}: missing; want ${want.version}`,
+    Unmanaged: () =>
+      `${reference}: present, unmanaged (no .ref.json; sync refuses to replace it); want ${want.version}`,
+    Snapshot: ({ snapshot }) =>
+      `${reference}: ${matches(snapshot, want) ? "ok" : "stale"}; have ${snapshot.version}, want ${want.version}; commit ${snapshot.commit}`,
+  });
+
+export interface OtherPin {
+  readonly directory: string;
+  readonly version: string;
+}
+
+export type Plan =
+  | { readonly _tag: "Reuse"; readonly snapshot: Snapshot }
+  | { readonly _tag: "Download"; readonly replacing: Option.Option<Snapshot> }
+  | {
+      readonly _tag: "Refuse";
+      readonly reason:
+        | { readonly _tag: "Unmanaged" }
+        | ({ readonly _tag: "PinnedElsewhere" } & OtherPin);
+    };
+
+export const decide = (
+  found: Found,
+  want: Want,
+  others: readonly OtherPin[],
+): Plan =>
+  Match.valueTags(found, {
+    Missing: (): Plan => ({ _tag: "Download", replacing: Option.none() }),
+    Unmanaged: (): Plan => ({ _tag: "Refuse", reason: { _tag: "Unmanaged" } }),
+    Snapshot: ({ snapshot }): Plan => {
+      if (matches(snapshot, want)) return { _tag: "Reuse", snapshot };
+      const pinned =
+        snapshot.version === want.version
+          ? undefined
+          : others.find((other) => other.version === snapshot.version);
+      return pinned === undefined
+        ? { _tag: "Download", replacing: Option.some(snapshot) }
+        : { _tag: "Refuse", reason: { _tag: "PinnedElsewhere", ...pinned } };
     },
   });
 
@@ -264,53 +319,9 @@ export const version = Effect.fn("Project.version")(function* (
   );
 });
 
-const load = Effect.fn("Project.load")(function* (
-  directory: string,
-  reference: Reference,
-) {
-  const project = yield* checkout(directory);
-  return {
-    ...project,
-    reference,
-    ...sources[reference],
-    version: yield* version(project.root, reference),
-  };
-});
-
-const verifyLink = Effect.fn("Project.verifyLink")(function* (
-  project: Checkout,
-) {
+const init = Effect.fn("Project.init")(function* (project: Checkout) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (project._tag === "Main") {
-    if (
-      (yield* fs.exists(project.refs)) &&
-      (yield* fs.realPath(project.refs)) !== project.refs
-    )
-      return yield* new RefError({
-        message: `${project.refs} must be a real directory in the main checkout`,
-      });
-    return;
-  }
-  const link = path.join(project.root, "refs");
-  const target = yield* fs.readLink(link).pipe(
-    Effect.mapError(
-      () =>
-        new RefError({
-          message: `${link} must link to ${project.refs}; move it aside, then sync again`,
-        }),
-    ),
-  );
-  if (path.resolve(project.root, target) !== project.refs)
-    return yield* new RefError({
-      message: `${link} points elsewhere; expected ${project.refs}`,
-    });
-});
-
-const init = Effect.fn("Project.init")(function* (directory: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const project = yield* checkout(directory);
   const ignore = path.join(project.root, ".gitignore");
   const before = (yield* fs.exists(ignore))
     ? yield* fs.readFileString(ignore)
@@ -334,37 +345,34 @@ const init = Effect.fn("Project.init")(function* (directory: string) {
     return yield* new RefError({
       message: `${project.refs} must be a real directory in the main checkout`,
     });
-  if (project._tag === "Linked") {
-    const exclude = path.join(project.common, "info", "exclude");
-    const excluded = (yield* fs.exists(exclude))
-      ? yield* fs.readFileString(exclude)
-      : "";
-    if (!excluded.split("\n").some((line) => line.trimEnd() === "/refs")) {
-      yield* fs.makeDirectory(path.dirname(exclude), { recursive: true });
-      yield* fs.writeFileString(
-        exclude,
-        `${excluded}${excluded === "" || excluded.endsWith("\n") ? "" : "\n"}/refs\n`,
-      );
-    }
-    const link = path.join(project.root, "refs");
-    const entries = yield* fs.readDirectory(project.root);
-    if (!entries.includes("refs")) yield* fs.symlink(project.refs, link);
-    yield* verifyLink(project);
+  if (project._tag === "Main") return;
+  const exclude = path.join(project.common, "info", "exclude");
+  const excluded = (yield* fs.exists(exclude))
+    ? yield* fs.readFileString(exclude)
+    : "";
+  if (!excluded.split("\n").some((line) => line.trimEnd() === "/refs")) {
+    yield* fs.makeDirectory(path.dirname(exclude), { recursive: true });
+    yield* fs.writeFileString(
+      exclude,
+      `${excluded}${excluded === "" || excluded.endsWith("\n") ? "" : "\n"}/refs\n`,
+    );
   }
-  return `Initialized project references in ${project.root}`;
+  const link = path.join(project.root, "refs");
+  const entries = yield* fs.readDirectory(project.root);
+  if (!entries.includes("refs")) yield* fs.symlink(project.refs, link);
+  const target = yield* fs.readLink(link).pipe(
+    Effect.mapError(
+      () =>
+        new RefError({
+          message: `${link} must link to ${project.refs}; move it aside, then sync again`,
+        }),
+    ),
+  );
+  if (path.resolve(project.root, target) !== project.refs)
+    return yield* new RefError({
+      message: `${link} points elsewhere; expected ${project.refs}`,
+    });
 });
-
-type Project = Effect.Success<ReturnType<typeof load>>;
-
-export type Found =
-  | { readonly _tag: "Missing" }
-  | { readonly _tag: "Unmanaged" }
-  | { readonly _tag: "Snapshot"; readonly snapshot: Snapshot };
-
-export interface Want {
-  readonly repository: string;
-  readonly version: string;
-}
 
 const inspect = Effect.fn("Project.inspect")(function* (
   refs: string,
@@ -384,61 +392,6 @@ const inspect = Effect.fn("Project.inspect")(function* (
       : { _tag: "Missing" };
   return found;
 });
-
-const matches = (snapshot: Snapshot, want: Want) =>
-  snapshot.repository === want.repository && snapshot.version === want.version;
-
-export const describe = (reference: Reference, found: Found, want: Want) =>
-  Match.valueTags(found, {
-    Missing: () => `${reference}: missing; want ${want.version}`,
-    Unmanaged: () =>
-      `${reference}: present, unmanaged (no .ref.json; sync refuses to replace it); want ${want.version}`,
-    Snapshot: ({ snapshot }) =>
-      `${reference}: ${matches(snapshot, want) ? "ok" : "stale"}; have ${snapshot.version}, want ${want.version}; commit ${snapshot.commit}`,
-  });
-
-export const status = Effect.fn("Project.status")(function* (
-  directory: string,
-  reference: Reference = "effect",
-) {
-  const project = yield* load(directory, reference);
-  return describe(reference, yield* inspect(project.refs, reference), project);
-});
-
-export interface OtherPin {
-  readonly directory: string;
-  readonly version: string;
-}
-
-export type Plan =
-  | { readonly _tag: "Reuse"; readonly snapshot: Snapshot }
-  | { readonly _tag: "Download"; readonly replacing: Option.Option<Snapshot> }
-  | {
-      readonly _tag: "Refuse";
-      readonly reason:
-        | { readonly _tag: "Unmanaged" }
-        | ({ readonly _tag: "PinnedElsewhere" } & OtherPin);
-    };
-
-export const decide = (
-  found: Found,
-  want: Want,
-  others: readonly OtherPin[],
-): Plan =>
-  Match.valueTags(found, {
-    Missing: (): Plan => ({ _tag: "Download", replacing: Option.none() }),
-    Unmanaged: (): Plan => ({ _tag: "Refuse", reason: { _tag: "Unmanaged" } }),
-    Snapshot: ({ snapshot }): Plan => {
-      if (matches(snapshot, want)) return { _tag: "Reuse", snapshot };
-      const pinned =
-        snapshot.version === want.version
-          ? undefined
-          : others.find((other) => other.version === snapshot.version);
-      return pinned === undefined
-        ? { _tag: "Download", replacing: Option.some(snapshot) }
-        : { _tag: "Refuse", reason: { _tag: "PinnedElsewhere", ...pinned } };
-    },
-  });
 
 const otherPins = Effect.fn("Project.otherPins")(function* (
   root: string,
@@ -465,46 +418,18 @@ const otherPins = Effect.fn("Project.otherPins")(function* (
   return pins.flatMap(Option.toArray);
 });
 
-const syncReference = Effect.fn("Project.syncReference")(function* (
-  project: Project,
+const download = Effect.fn("Project.download")(function* (
+  project: Checkout,
+  reference: Reference,
+  want: Want,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  yield* fs.makeDirectory(project.refs, { recursive: true });
-  const found = yield* inspect(project.refs, project.reference);
-  const others =
-    found._tag === "Snapshot" && found.snapshot.version !== project.version
-      ? yield* otherPins(project.root, project.reference)
-      : [];
-  return yield* Match.valueTags(decide(found, project, others), {
-    Reuse: () => Effect.succeed(describe(project.reference, found, project)),
-    Refuse: ({ reason }) =>
-      Effect.fail(
-        new RefError({
-          message: Match.valueTags(reason, {
-            Unmanaged: () =>
-              `${path.join(project.refs, project.reference)} is unmanaged; refusing to replace it`,
-            PinnedElsewhere: ({ directory, version }) =>
-              `${directory} pins ${project.reference} ${version}; refusing to replace the shared snapshot it uses`,
-          }),
-        }),
-      ),
-    Download: () =>
-      download(project).pipe(
-        Effect.andThen(inspect(project.refs, project.reference)),
-        Effect.map((found) => describe(project.reference, found, project)),
-      ),
-  });
-});
-
-const download = Effect.fn("Project.download")(function* (project: Project) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const destination = path.join(project.refs, project.reference);
-  const tag = tagRef(project.reference, project.version);
+  const destination = path.join(project.refs, reference);
+  const tag = tagRef(reference, want.version);
   const commit = yield* Process.run(project.root, "git", [
     "ls-remote",
-    `https://github.com/${project.repository}.git`,
+    `https://github.com/${want.repository}.git`,
     tag,
     `${tag}^{}`,
   ]).pipe(
@@ -524,7 +449,7 @@ const download = Effect.fn("Project.download")(function* (project: Project) {
     Effect.gen(function* () {
       const staging = yield* fs.makeTempDirectoryScoped({
         directory: project.refs,
-        prefix: `.${project.reference}-`,
+        prefix: `.${reference}-`,
       });
       const archive = path.join(staging, "source.tar.gz");
       const contents = path.join(staging, "contents");
@@ -532,7 +457,7 @@ const download = Effect.fn("Project.download")(function* (project: Project) {
       yield* fs.makeDirectory(contents);
       yield* Process.run(project.root, "curl", [
         "-fsSL",
-        `https://codeload.github.com/${project.repository}/tar.gz/${commit}`,
+        `https://codeload.github.com/${want.repository}/tar.gz/${commit}`,
         "-o",
         archive,
       ]);
@@ -546,8 +471,8 @@ const download = Effect.fn("Project.download")(function* (project: Project) {
       yield* fs.writeFileString(
         path.join(contents, ".ref.json"),
         `${yield* Schema.encodeEffect(Snapshot)({
-          repository: project.repository,
-          version: project.version,
+          repository: want.repository,
+          version: want.version,
           commit,
           fetchedAt: DateTime.formatIso(yield* DateTime.now),
         })}\n`,
@@ -569,6 +494,61 @@ const download = Effect.fn("Project.download")(function* (project: Project) {
       );
     }),
   );
+});
+
+const want = (root: string, reference: Reference) =>
+  version(root, reference).pipe(
+    Effect.map((version): Want => ({
+      repository: sources[reference].repository,
+      version,
+    })),
+  );
+
+const report = Effect.fn("Project.report")(function* (
+  project: Checkout,
+  reference: Reference,
+) {
+  const wanted = yield* want(project.root, reference);
+  return describe(reference, yield* inspect(project.refs, reference), wanted);
+});
+
+export const status = Effect.fn("Project.status")(function* (
+  directory: string,
+  reference: Reference = "effect",
+) {
+  return yield* report(yield* checkout(directory), reference);
+});
+
+const syncReference = Effect.fn("Project.syncReference")(function* (
+  project: Checkout,
+  reference: Reference,
+  wanted: Want,
+) {
+  const path = yield* Path.Path;
+  const found = yield* inspect(project.refs, reference);
+  const others =
+    found._tag === "Snapshot" && found.snapshot.version !== wanted.version
+      ? yield* otherPins(project.root, reference)
+      : [];
+  return yield* Match.valueTags(decide(found, wanted, others), {
+    Reuse: () => Effect.succeed(describe(reference, found, wanted)),
+    Refuse: ({ reason }) =>
+      Effect.fail(
+        new RefError({
+          message: Match.valueTags(reason, {
+            Unmanaged: () =>
+              `${path.join(project.refs, reference)} is unmanaged; refusing to replace it`,
+            PinnedElsewhere: ({ directory, version }) =>
+              `${directory} pins ${reference} ${version}; refusing to replace the shared snapshot it uses`,
+          }),
+        }),
+      ),
+    Download: () =>
+      download(project, reference, wanted).pipe(
+        Effect.andThen(inspect(project.refs, reference)),
+        Effect.map((found) => describe(reference, found, wanted)),
+      ),
+  });
 });
 
 const withWorktreeLock = <A, E, R>(refs: string, use: Effect.Effect<A, E, R>) =>
@@ -595,19 +575,19 @@ export const sync = Effect.fn("Project.sync")(function* (
   directory: string,
   reference: Reference = "effect",
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const project = yield* load(directory, reference);
-  yield* init(directory);
-  yield* verifyLink(project);
-  yield* fs.makeDirectory(project.refs, { recursive: true });
-  return yield* withWorktreeLock(project.refs, syncReference(project));
+  const project = yield* checkout(directory);
+  const wanted = yield* want(project.root, reference);
+  yield* init(project);
+  return yield* withWorktreeLock(
+    project.refs,
+    syncReference(project, reference, wanted),
+  );
 });
 
-const matching = Effect.fn("Project.matching")(function* (directory: string) {
-  const project = yield* checkout(directory);
+const matching = Effect.fn("Project.matching")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = path.join(project.root, "package.json");
+  const file = path.join(root, "package.json");
   const manifest = yield* decode(
     Manifest,
     yield* fs.readFileString(file),
@@ -621,11 +601,12 @@ const matching = Effect.fn("Project.matching")(function* (directory: string) {
 export const statusAll = Effect.fn("Project.statusAll")(function* (
   directory: string,
 ) {
-  const references = yield* matching(directory);
+  const project = yield* checkout(directory);
+  const references = yield* matching(project.root);
   if (references.length === 0)
     return "No supported project dependencies declared";
   return (yield* Effect.forEach(references, (reference) =>
-    status(directory, reference).pipe(
+    report(project, reference).pipe(
       Effect.catchTag("RefError", (error) =>
         Effect.succeed(`${reference}: ${error.message}`),
       ),
@@ -633,27 +614,20 @@ export const statusAll = Effect.fn("Project.statusAll")(function* (
   )).join("\n");
 });
 
-const requireExactPins = Effect.fn("Project.requireExactPins")(function* (
-  directory: string,
-  references: readonly Reference[],
-) {
-  const project = yield* checkout(directory);
-  yield* Effect.forEach(
-    references,
-    (reference) => version(project.root, reference),
-    { discard: true },
-  );
-});
-
 export const syncAll = Effect.fn("Project.syncAll")(function* (
   directory: string,
 ) {
-  const references = yield* matching(directory);
-  yield* requireExactPins(directory, references);
-  yield* init(directory);
+  const project = yield* checkout(directory);
+  const references = yield* matching(project.root);
+  const wants = yield* Effect.forEach(references, (reference) =>
+    want(project.root, reference).pipe(
+      Effect.map((wanted) => [reference, wanted] as const),
+    ),
+  );
+  yield* init(project);
   if (references.length === 0)
     return "No supported project dependencies declared; refs initialized";
-  return (yield* Effect.forEach(references, (reference) =>
-    sync(directory, reference),
+  return (yield* Effect.forEach(wants, ([reference, wanted]) =>
+    withWorktreeLock(project.refs, syncReference(project, reference, wanted)),
   )).join("\n");
 });
