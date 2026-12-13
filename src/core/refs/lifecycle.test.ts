@@ -161,7 +161,7 @@ const staging = (directory: string) =>
     .filter((entry) => /^\.[a-z-]+-[A-Za-z0-9]{6}$/u.test(entry));
 
 describe("a project sync killed while it downloads", () => {
-  it.fails(
+  it(
     "does not stop the next sync from taking the lock",
     async () => {
       const checkout = project();
@@ -174,7 +174,7 @@ describe("a project sync killed while it downloads", () => {
     TIMEOUT,
   );
 
-  it.fails(
+  it(
     "leaves no staging folder once the next sync has run",
     async () => {
       const checkout = project();
@@ -188,8 +188,37 @@ describe("a project sync killed while it downloads", () => {
   );
 });
 
+describe("a project sync started while another downloads", () => {
+  it(
+    "fails naming the running sync, and leaves its staging alone",
+    async () => {
+      const checkout = project();
+      const first = start(checkout, "sync", "project", "effect");
+      const pid = await downloading();
+      const refs = path.join(checkout, "refs");
+      const staged = staging(refs);
+
+      const second = await start(checkout, "sync", "project", "effect").done;
+      expect(second.code).toBe(1);
+      expect(second.output).toContain(
+        `Another sync is running in ${refs}: process ${String(pid)} on ${os.hostname()}`,
+      );
+      expect(staging(refs)).toEqual(staged);
+
+      fs.writeFileSync(path.join(state, "go"), "");
+      const result = await first.done;
+      expect(result.code).toBe(0);
+      expect(result.output).toContain("effect: ok; have 4.1.4, want 4.1.4");
+      expect(
+        fs.readdirSync(refs).filter((entry) => entry.startsWith(".")),
+      ).toEqual([]);
+    },
+    TIMEOUT,
+  );
+});
+
 describe("a global sync killed while it downloads", () => {
-  it.fails(
+  it(
     "leaves no staging folder once the next sync has run",
     async () => {
       const directory = path.join(scratch, "global");
@@ -212,7 +241,7 @@ describe("a global sync killed while it downloads", () => {
 });
 
 describe("a folder made at refs/<name> while a project sync downloads", () => {
-  it.fails(
+  it(
     "survives the sync",
     async () => {
       const checkout = project();
@@ -222,11 +251,16 @@ describe("a folder made at refs/<name> while a project sync downloads", () => {
       fs.mkdirSync(mine);
       fs.writeFileSync(path.join(mine, "notes.md"), "mine\n");
       fs.writeFileSync(path.join(state, "go"), "");
-      await run.done;
+      const result = await run.done;
 
       expect(fs.readFileSync(path.join(mine, "notes.md"), "utf8")).toBe(
         "mine\n",
       );
+      expect(result.code).toBe(1);
+      expect(result.output).toContain(
+        `${mine} appeared during the sync without .ref.json, so it was left alone`,
+      );
+      expect(staging(path.join(checkout, "refs"))).toEqual([]);
     },
     TIMEOUT,
   );

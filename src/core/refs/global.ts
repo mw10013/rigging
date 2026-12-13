@@ -2,12 +2,14 @@ import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
+import * as Lock from "./lock.ts";
 import * as Process from "./process.ts";
 import type { ReaperDocsError } from "./reaper-docs.ts";
 
@@ -68,21 +70,52 @@ export const directory = Effect.fn("Global.directory")(function* (
 
 const MARKER = ".ref.json";
 
-const classify = Effect.fn("Global.classify")(function* (destination: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const unmanaged = (reason: string) =>
-    ({ _tag: "Unmanaged", reason }) as const;
-  if (Option.isSome(yield* fs.readLink(destination).pipe(Effect.option)))
-    return unmanaged("is a symlink");
-  if (!(yield* fs.exists(destination))) return { _tag: "Missing" } as const;
-  if ((yield* fs.stat(destination)).type !== "Directory")
-    return unmanaged("is not a directory");
-  const entries = yield* fs.readDirectory(destination);
-  if (entries.includes(".git")) return unmanaged("is a Git checkout");
-  if (!entries.includes(MARKER))
-    return unmanaged(`has no ${MARKER}, so rigging did not make it`);
-  return { _tag: "Managed" } as const;
+/** What is at a global reference's path, as `entryAt` reads it. */
+export type Entry =
+  | { readonly _tag: "Absent" }
+  | { readonly _tag: "Symlink" }
+  | { readonly _tag: "File" }
+  | { readonly _tag: "Directory"; readonly entries: readonly string[] };
+
+export type Classification =
+  | { readonly _tag: "Missing" }
+  | { readonly _tag: "Managed" }
+  | { readonly _tag: "Unmanaged"; readonly reason: string };
+
+const unmanaged = (reason: string): Classification => ({
+  _tag: "Unmanaged",
+  reason,
 });
+
+export const classification = (entry: Entry): Classification =>
+  Match.valueTags(entry, {
+    Absent: (): Classification => ({ _tag: "Missing" }),
+    Symlink: () => unmanaged("is a symlink"),
+    File: () => unmanaged("is not a directory"),
+    Directory: ({ entries }): Classification =>
+      entries.includes(".git")
+        ? unmanaged("is a Git checkout")
+        : entries.includes(MARKER)
+          ? { _tag: "Managed" }
+          : unmanaged(`has no ${MARKER}, so rigging did not make it`),
+  });
+
+const entryAt = Effect.fn("Global.entryAt")(function* (destination: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const entry: Entry = Option.isSome(
+    yield* fs.readLink(destination).pipe(Effect.option),
+  )
+    ? { _tag: "Symlink" }
+    : (yield* fs.exists(destination))
+      ? (yield* fs.stat(destination)).type === "Directory"
+        ? { _tag: "Directory", entries: yield* fs.readDirectory(destination) }
+        : { _tag: "File" }
+      : { _tag: "Absent" };
+  return entry;
+});
+
+const classify = (destination: string) =>
+  Effect.map(entryAt(destination), classification);
 
 const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   root: string,
@@ -92,46 +125,50 @@ const replace = Effect.fn("Global.replace")(function* <A, E, R>(
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(root, { recursive: true });
-  const destination = path.join(yield* fs.realPath(root), name);
-  const found = yield* classify(destination);
-  if (found._tag === "Unmanaged")
-    return yield* new GlobalRefError({
-      message: `${destination} ${found.reason}; refusing to replace it. Move it aside, then sync again`,
-    });
-  const staging = yield* fs.makeTempDirectoryScoped({
-    directory: root,
-    prefix: `.${name}-`,
-  });
-  const contents = path.join(staging, "contents");
-  const previous = path.join(staging, "previous");
-  yield* fs.makeDirectory(contents);
-  yield* fill(contents);
-  yield* fs.writeFileString(
-    path.join(contents, MARKER),
-    `${JSON.stringify({ reference: name, fetchedAt: DateTime.formatIso(yield* DateTime.now) }, null, 2)}\n`,
-  );
-  yield* Effect.uninterruptible(
+  const directory = yield* fs.realPath(root);
+  const destination = path.join(directory, name);
+  yield* Lock.exclusive(
+    directory,
+    names,
     Effect.gen(function* () {
-      const now = yield* classify(destination);
-      if (now._tag === "Unmanaged")
+      const found = yield* classify(destination);
+      if (found._tag === "Unmanaged")
         return yield* new GlobalRefError({
-          message: `${destination} ${now.reason}; it appeared during the sync, so it was left alone`,
+          message: `${destination} ${found.reason}; refusing to replace it. Move it aside, then sync again`,
         });
-      const exists = now._tag === "Managed";
-      if (exists) yield* fs.rename(destination, previous);
-      yield* fs
-        .rename(contents, destination)
-        .pipe(
-          Effect.onError(() =>
-            exists
-              ? fs.rename(previous, destination).pipe(Effect.orDie)
-              : Effect.void,
-          ),
-        );
-    }),
+      const staging = yield* Lock.staging(directory, name);
+      const contents = path.join(staging, "contents");
+      const previous = path.join(staging, "previous");
+      yield* fs.makeDirectory(contents);
+      yield* fill(contents);
+      yield* fs.writeFileString(
+        path.join(contents, MARKER),
+        `${JSON.stringify({ reference: name, fetchedAt: DateTime.formatIso(yield* DateTime.now) }, null, 2)}\n`,
+      );
+      yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          const now = yield* classify(destination);
+          if (now._tag === "Unmanaged")
+            return yield* new GlobalRefError({
+              message: `${destination} ${now.reason}; it appeared during the sync, so it was left alone`,
+            });
+          const exists = now._tag === "Managed";
+          if (exists) yield* fs.rename(destination, previous);
+          yield* fs
+            .rename(contents, destination)
+            .pipe(
+              Effect.onError(() =>
+                exists
+                  ? fs.rename(previous, destination).pipe(Effect.orDie)
+                  : Effect.void,
+              ),
+            );
+        }),
+      );
+    }).pipe(Effect.scoped),
   );
   return destination;
-}, Effect.scoped);
+});
 
 const download = (root: string, name: string, url: string) =>
   replace(
@@ -376,6 +413,7 @@ export type GlobalName = (typeof names)[number];
 type SyncError =
   | GlobalRefError
   | Process.ProcessError
+  | Lock.SyncInProgressError
   | ReaperDocsError
   | PlatformError.PlatformError
   | Config.ConfigError;

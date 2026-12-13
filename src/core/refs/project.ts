@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import * as Lock from "./lock.ts";
 import * as Process from "./process.ts";
 
 class RefError extends Schema.TaggedError<RefError>()("RefError", {
@@ -47,6 +48,7 @@ export const sources = {
   },
 } as const;
 export type Reference = keyof typeof sources;
+const REFERENCES = Object.keys(sources) as readonly Reference[];
 
 export const tagRef = (reference: Reference, version: string) =>
   `refs/tags/${sources[reference].tag}${version}`;
@@ -454,10 +456,7 @@ const download = Effect.fn("Project.download")(function* (
   );
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const staging = yield* fs.makeTempDirectoryScoped({
-        directory: project.refs,
-        prefix: `.${reference}-`,
-      });
+      const staging = yield* Lock.staging(project.refs, reference);
       const archive = path.join(staging, "source.tar.gz");
       const contents = path.join(staging, "contents");
       const backup = path.join(staging, "previous");
@@ -486,7 +485,12 @@ const download = Effect.fn("Project.download")(function* (
       );
       yield* Effect.uninterruptible(
         Effect.gen(function* () {
-          const previous = yield* fs.exists(destination);
+          const found = yield* inspect(project.refs, reference);
+          if (found._tag === "Unmanaged")
+            return yield* new RefError({
+              message: `${destination} appeared during the sync without .ref.json, so it was left alone`,
+            });
+          const previous = found._tag === "Snapshot";
           if (previous) yield* fs.rename(destination, backup);
           yield* fs
             .rename(contents, destination)
@@ -558,26 +562,6 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
   });
 });
 
-const withWorktreeLock = <A, E, R>(refs: string, use: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const lock = path.join(refs, ".sync-lock");
-    return yield* Effect.acquireUseRelease(
-      fs.makeDirectory(lock).pipe(
-        Effect.mapError((error) =>
-          error.reason._tag === "AlreadyExists"
-            ? new RefError({
-                message: `Cannot acquire ${lock}; another sync may be running. If a previous process crashed, remove this directory before retrying.`,
-              })
-            : error,
-        ),
-      ),
-      () => use,
-      () => fs.remove(lock, { recursive: true }).pipe(Effect.orDie),
-    );
-  });
-
 export const sync = Effect.fn("Project.sync")(function* (
   directory: string,
   reference: Reference = "effect",
@@ -585,8 +569,9 @@ export const sync = Effect.fn("Project.sync")(function* (
   const project = yield* checkout(directory);
   const wanted = yield* want(project.root, reference);
   yield* init(project);
-  return yield* withWorktreeLock(
+  return yield* Lock.exclusive(
     project.refs,
+    REFERENCES,
     syncReference(project, reference, wanted),
   );
 });
@@ -600,9 +585,7 @@ const matching = Effect.fn("Project.matching")(function* (root: string) {
     yield* fs.readFileString(file),
     file,
   );
-  return (Object.keys(sources) as Reference[]).filter((reference) =>
-    declares(manifest, reference),
-  );
+  return REFERENCES.filter((reference) => declares(manifest, reference));
 });
 
 export const statusAll = Effect.fn("Project.statusAll")(function* (
@@ -635,6 +618,10 @@ export const syncAll = Effect.fn("Project.syncAll")(function* (
   if (references.length === 0)
     return "No supported project dependencies declared; refs initialized";
   return (yield* Effect.forEach(wants, ([reference, wanted]) =>
-    withWorktreeLock(project.refs, syncReference(project, reference, wanted)),
+    Lock.exclusive(
+      project.refs,
+      REFERENCES,
+      syncReference(project, reference, wanted),
+    ),
   )).join("\n");
 });
