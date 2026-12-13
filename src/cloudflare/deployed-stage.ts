@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Function from "effect/Function";
+import * as HashSet from "effect/HashSet";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -170,6 +171,76 @@ const describeStep = (stage: Deployed) =>
     Delete: ({ repoName }) =>
       `delete the ${stage} build configuration, which builds ${repoName}`,
   });
+
+const Policies = Schema.Array(
+  Schema.Struct({
+    effect: Schema.String,
+    resources: Schema.Record(Schema.String, Schema.Unknown),
+    permission_groups: Schema.Array(Schema.Struct({ id: Schema.String })),
+  }),
+);
+export type Policies = typeof Policies.Type;
+
+/** What Cloudflare holds under the build token's name: its Builds record and the user API tokens. */
+export interface ObservedBuildToken {
+  readonly record: Option.Option<{
+    readonly uuid: string;
+    readonly tokenId: string;
+  }>;
+  readonly apiTokens: readonly {
+    readonly id: string;
+    readonly policies: Policies;
+  }[];
+}
+
+/**
+ * The app's one build token. An update keeps the API token's id and secret, so its Builds record
+ * stays valid. A create starts clean, so a run that stopped between minting and registering
+ * converges.
+ */
+export type BuildTokenStep =
+  | { readonly _tag: "Keep"; readonly uuid: string }
+  | { readonly _tag: "Update"; readonly uuid: string; readonly tokenId: string }
+  | {
+      readonly _tag: "Create";
+      readonly deadRecord: Option.Option<string>;
+      readonly strayTokens: readonly string[];
+    };
+
+const grantsOf = (policies: Policies) =>
+  HashSet.fromIterable(
+    policies.flatMap(({ effect, resources, permission_groups }) =>
+      Record.toEntries(resources).flatMap(([resource, scope]) =>
+        permission_groups.map(
+          ({ id }) => `${effect} ${resource} ${JSON.stringify(scope)} ${id}`,
+        ),
+      ),
+    ),
+  );
+
+export const buildTokenPlan = (
+  observed: ObservedBuildToken,
+  wanted: Policies,
+): BuildTokenStep =>
+  Option.match(
+    Option.flatMap(observed.record, (record) =>
+      Option.map(
+        Array.findFirst(observed.apiTokens, ({ id }) => id === record.tokenId),
+        ({ policies }) => ({ record, policies }),
+      ),
+    ),
+    {
+      onNone: () => ({
+        _tag: "Create",
+        deadRecord: Option.map(observed.record, ({ uuid }) => uuid),
+        strayTokens: observed.apiTokens.map(({ id }) => id),
+      }),
+      onSome: ({ record, policies }) =>
+        Equal.equals(grantsOf(policies), grantsOf(wanted))
+          ? { _tag: "Keep", uuid: record.uuid }
+          : { _tag: "Update", uuid: record.uuid, tokenId: record.tokenId },
+    },
+  );
 
 export type StageVariable = Extract<StageFieldEnv, { readonly _tag: "Set" }>;
 

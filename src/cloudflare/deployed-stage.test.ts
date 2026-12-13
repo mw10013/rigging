@@ -33,6 +33,7 @@ import {
   type BuildConfig,
   buildDrift,
   buildPlan,
+  buildTokenPlan,
   canonicalBuild,
   destroy,
   ensureWebsite,
@@ -193,6 +194,88 @@ describe("buildPlan", () => {
     expect(
       buildPlan(canonical, "baton", Option.some(configFor(canonical))),
     ).toStrictEqual([]);
+  });
+});
+
+describe("buildTokenPlan", () => {
+  const policy = (resource: string, ...groups: readonly string[]) => ({
+    effect: "allow",
+    resources: { [resource]: "*" },
+    permission_groups: groups.map((id) => ({ id })),
+  });
+  const wanted = [
+    policy("com.cloudflare.api.account.a1", "d1-write", "scripts-write"),
+    policy("com.cloudflare.api.account.zone.*", "routes-write"),
+  ];
+  const record = Option.some({ uuid: "uuid-1", tokenId: "token-1" });
+
+  it("keeps a registered token whose permissions match, in any order", () => {
+    expect(
+      buildTokenPlan(
+        {
+          record,
+          apiTokens: [
+            {
+              id: "token-1",
+              policies: [
+                policy("com.cloudflare.api.account.zone.*", "routes-write"),
+                policy("com.cloudflare.api.account.a1", "scripts-write"),
+                policy("com.cloudflare.api.account.a1", "d1-write"),
+              ],
+            },
+          ],
+        },
+        wanted,
+      ),
+    ).toStrictEqual({ _tag: "Keep", uuid: "uuid-1" });
+  });
+
+  it("updates a registered token whose permissions differ, on any resource", () => {
+    for (const policies of [
+      [policy("com.cloudflare.api.account.a1", "d1-write", "scripts-write")],
+      [
+        policy("com.cloudflare.api.account.a2", "d1-write", "scripts-write"),
+        policy("com.cloudflare.api.account.zone.*", "routes-write"),
+      ],
+    ])
+      expect(
+        buildTokenPlan(
+          { record, apiTokens: [{ id: "token-1", policies }] },
+          wanted,
+        ),
+      ).toStrictEqual({ _tag: "Update", uuid: "uuid-1", tokenId: "token-1" });
+  });
+
+  it("creates the token when Builds has none, deleting every API token of its name", () => {
+    expect(
+      buildTokenPlan(
+        {
+          record: Option.none(),
+          apiTokens: [
+            { id: "token-1", policies: wanted },
+            { id: "token-2", policies: [] },
+          ],
+        },
+        wanted,
+      ),
+    ).toStrictEqual({
+      _tag: "Create",
+      deadRecord: Option.none(),
+      strayTokens: ["token-1", "token-2"],
+    });
+  });
+
+  it("replaces a record whose API token is gone", () => {
+    expect(
+      buildTokenPlan(
+        { record, apiTokens: [{ id: "token-2", policies: wanted }] },
+        wanted,
+      ),
+    ).toStrictEqual({
+      _tag: "Create",
+      deadRecord: Option.some("uuid-1"),
+      strayTokens: ["token-2"],
+    });
   });
 });
 
