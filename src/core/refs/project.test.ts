@@ -120,7 +120,7 @@ const facts = (overrides: Partial<Project.GitFacts>): Project.GitFacts => ({
   common: "/work/app/.git",
   coreWorktree: Option.none(),
   bare: false,
-  firstWorktree: "/work/first",
+  firstWorktree: Option.some("/work/first"),
   ...overrides,
 });
 

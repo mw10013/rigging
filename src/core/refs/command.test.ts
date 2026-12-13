@@ -317,6 +317,42 @@ describe("rigging refs project", () => {
   );
 
   it(
+    "reports and reuses snapshots on a Git without worktree list -z, as before 2.36",
+    () => {
+      snapshot(refs, "effect");
+      const bin = path.join(scratch, "bin");
+      fs.mkdirSync(bin);
+      const realGit = execFileSync("which", ["git"], {
+        encoding: "utf8",
+      }).trim();
+      fs.writeFileSync(
+        path.join(bin, "git"),
+        `#!/bin/sh\ncase "$*" in *"worktree list"*-z*) echo "error: unknown switch \\\`z'" >&2; exit 129;; esac\nexec ${realGit} "$@"\n`,
+        { mode: 0o755 },
+      );
+      const ok = `effect: ok; have 4.1.4, want 4.1.4; commit ${"0".repeat(40)}\n`;
+      for (const verb of ["status", "sync"]) {
+        const result = spawnSync(
+          "vpx",
+          [ENTRY, "refs", verb, "project", "effect"],
+          {
+            cwd: checkout,
+            env: {
+              ...process.env,
+              XDG_CONFIG_HOME: xdg,
+              PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+            },
+            encoding: "utf8",
+          },
+        );
+        expect(`${result.stdout}${result.stderr}`, verb).toBe(ok);
+        expect(result.status, verb).toBe(0);
+      }
+    },
+    TIMEOUT,
+  );
+
+  it(
     "reports a snapshot behind its pin as stale",
     () => {
       snapshot(refs, "effect");

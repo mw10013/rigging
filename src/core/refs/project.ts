@@ -99,7 +99,7 @@ export interface GitFacts {
   readonly common: string;
   readonly coreWorktree: Option.Option<string>;
   readonly bare: boolean;
-  readonly firstWorktree: string;
+  readonly firstWorktree: Option.Option<string>;
 }
 
 export type Checkout =
@@ -118,7 +118,7 @@ const mainOf = (facts: GitFacts, path: Path.Path) => {
   if (facts.bare) return Option.none();
   if (path.basename(facts.common) === ".git")
     return Option.some(path.dirname(facts.common));
-  return Option.some(facts.firstWorktree);
+  return facts.firstWorktree;
 };
 
 export const locate = (
@@ -159,7 +159,7 @@ export interface Want {
 const matches = (snapshot: Snapshot, want: Want) =>
   snapshot.repository === want.repository && snapshot.version === want.version;
 
-export const describe = (reference: Reference, found: Found, want: Want) =>
+const describe = (reference: Reference, found: Found, want: Want) =>
   Match.valueTags(found, {
     Missing: () => `${reference}: missing; want ${want.version}`,
     Unmanaged: () =>
@@ -242,6 +242,15 @@ const gitFacts = Effect.fn("Project.gitFacts")(function* (directory: string) {
     "rev-parse",
     "--is-bare-repository",
   ]);
+  const facts: GitFacts = {
+    root,
+    gitDir,
+    common,
+    coreWorktree,
+    bare: bare === "true",
+    firstWorktree: Option.none(),
+  };
+  if (facts.bare || Option.isSome(mainOf(facts, path))) return facts;
   const first = (yield* Process.run(root, "git", [
     "worktree",
     "list",
@@ -249,12 +258,10 @@ const gitFacts = Effect.fn("Project.gitFacts")(function* (directory: string) {
     "-z",
   ])).split("\0")[0];
   return {
-    root,
-    gitDir,
-    common,
-    coreWorktree,
-    bare: bare === "true",
-    firstWorktree: yield* fs.realPath((first ?? "").slice("worktree ".length)),
+    ...facts,
+    firstWorktree: Option.some(
+      yield* fs.realPath((first ?? "").slice("worktree ".length)),
+    ),
   };
 });
 
