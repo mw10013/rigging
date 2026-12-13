@@ -922,7 +922,7 @@ const deleteBuildConfig = (tag: string) =>
   cloudflareApi(
     `delete the build configuration on tag ${tag}`,
     (api) => HttpClientRequest.delete(`${api}/builds/workers/${tag}`),
-    (status) => isSuccess(status) || status === 404,
+    isGone,
   );
 
 const requireBranchCheckout = Effect.fn("DeployedStage.requireBranchCheckout")(
