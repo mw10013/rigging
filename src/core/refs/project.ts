@@ -2,6 +2,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Yaml from "effect/encoding/Yaml";
 import * as FileSystem from "effect/FileSystem";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
@@ -86,6 +87,7 @@ const Snapshot = Schema.fromJsonString(
   }),
   { space: 2 },
 );
+type Snapshot = typeof Snapshot.Type;
 const decode = <A, I>(schema: Schema.Codec<A, I>, input: I, file: string) =>
   Schema.decodeEffect(schema)(input).pipe(
     Effect.mapError(() => new RefError({ message: `Invalid ${file}` })),
@@ -354,42 +356,53 @@ const init = Effect.fn("Project.init")(function* (directory: string) {
 
 type Project = Effect.Success<ReturnType<typeof load>>;
 
-const readSnapshot = Effect.fn("Project.readSnapshot")(function* (
-  project: Project,
+export type Found =
+  | { readonly _tag: "Missing" }
+  | { readonly _tag: "Unmanaged" }
+  | { readonly _tag: "Snapshot"; readonly snapshot: Snapshot };
+
+export interface Want {
+  readonly repository: string;
+  readonly version: string;
+}
+
+const inspect = Effect.fn("Project.inspect")(function* (
+  refs: string,
+  reference: Reference,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = path.join(project.refs, project.reference, ".ref.json");
-  if (!(yield* fs.exists(file))) return Option.none();
-  return Option.some(
-    yield* decode(Snapshot, yield* fs.readFileString(file), file),
-  );
+  const directory = path.join(refs, reference);
+  const file = path.join(directory, ".ref.json");
+  const found: Found = (yield* fs.exists(file))
+    ? {
+        _tag: "Snapshot",
+        snapshot: yield* decode(Snapshot, yield* fs.readFileString(file), file),
+      }
+    : (yield* fs.exists(directory))
+      ? { _tag: "Unmanaged" }
+      : { _tag: "Missing" };
+  return found;
 });
 
-const describeSnapshot = (
-  project: Project,
-  snapshot: Effect.Success<ReturnType<typeof readSnapshot>>,
-) =>
-  Option.match(snapshot, {
-    onNone: () => `${project.reference}: missing; want ${project.version}`,
-    onSome: (snapshot) =>
-      `${project.reference}: ${snapshot.repository === project.repository && snapshot.version === project.version ? "ok" : "stale"}; have ${snapshot.version}, want ${project.version}; commit ${snapshot.commit}`,
+const matches = (snapshot: Snapshot, want: Want) =>
+  snapshot.repository === want.repository && snapshot.version === want.version;
+
+export const describe = (reference: Reference, found: Found, want: Want) =>
+  Match.valueTags(found, {
+    Missing: () => `${reference}: missing; want ${want.version}`,
+    Unmanaged: () =>
+      `${reference}: present, unmanaged (no .ref.json; sync refuses to replace it); want ${want.version}`,
+    Snapshot: ({ snapshot }) =>
+      `${reference}: ${matches(snapshot, want) ? "ok" : "stale"}; have ${snapshot.version}, want ${want.version}; commit ${snapshot.commit}`,
   });
 
 export const status = Effect.fn("Project.status")(function* (
   directory: string,
   reference: Reference = "effect",
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const project = yield* load(directory, reference);
-  const snapshot = yield* readSnapshot(project);
-  if (
-    Option.isNone(snapshot) &&
-    (yield* fs.exists(path.join(project.refs, reference)))
-  )
-    return `${reference}: present, unmanaged (no .ref.json; sync refuses to replace it); want ${project.version}`;
-  return describeSnapshot(project, snapshot);
+  return describe(reference, yield* inspect(project.refs, reference), project);
 });
 
 const requireSnapshotUnused = Effect.fn("Project.requireSnapshotUnused")(
@@ -426,22 +439,19 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
   const path = yield* Path.Path;
   yield* fs.makeDirectory(project.refs, { recursive: true });
   const destination = path.join(project.refs, project.reference);
-  const snapshot = yield* readSnapshot(project);
-  if (Option.isSome(snapshot)) {
-    if (
-      snapshot.value.repository === project.repository &&
-      snapshot.value.version === project.version
-    )
-      return describeSnapshot(project, snapshot);
-  } else if (yield* fs.exists(destination)) {
+  const found = yield* inspect(project.refs, project.reference);
+  if (found._tag === "Snapshot") {
+    if (matches(found.snapshot, project))
+      return describe(project.reference, found, project);
+  } else if (found._tag === "Unmanaged") {
     return yield* new RefError({
       message: `${destination} is unmanaged; refusing to replace it`,
     });
   }
-  if (Option.isSome(snapshot) && snapshot.value.version !== project.version)
+  if (found._tag === "Snapshot" && found.snapshot.version !== project.version)
     yield* requireSnapshotUnused(
       project.root,
-      snapshot.value.version,
+      found.snapshot.version,
       project.reference,
     );
   const tag = tagRef(project.reference, project.version);
@@ -512,7 +522,11 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
       );
     }),
   );
-  return describeSnapshot(project, yield* readSnapshot(project));
+  return describe(
+    project.reference,
+    yield* inspect(project.refs, project.reference),
+    project,
+  );
 });
 
 const withWorktreeLock = <A, E, R>(refs: string, use: Effect.Effect<A, E, R>) =>
