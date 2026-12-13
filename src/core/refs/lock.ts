@@ -64,7 +64,7 @@ export const exclusive = Effect.fn("Lock.exclusive")(function* <A, E, R>(
             continue;
           }
           return yield* new SyncInProgressError({
-            message: `Another sync is running in ${directory}: process ${other.pid} on ${other.host}. Try again when it finishes.${other.host === host ? "" : ` If it is not running, remove ${path.join(directory, entry)}.`}`,
+            message: `Another sync is running in ${directory}: process ${other.pid} on ${other.host}. Try again when it finishes, or if it is not a sync, remove ${path.join(directory, entry)}.`,
           });
         }
         yield* Effect.forEach(

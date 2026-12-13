@@ -36,6 +36,7 @@ echo $PPID > "$FAKE_CURL_STATE/started.tmp"
 mv "$FAKE_CURL_STATE/started.tmp" "$FAKE_CURL_STATE/started"
 while [ ! -e "$FAKE_CURL_STATE/go" ]; do
   kill -0 $PPID 2>/dev/null || exit 1
+  [ -d "$FAKE_CURL_STATE" ] || exit 1
   sleep 0.05
 done
 cp "$FAKE_CURL_STATE/source.tar.gz" "$out"
@@ -75,7 +76,10 @@ beforeEach(() => {
   git(scratch, "clone", "-q", "--bare", work, upstream);
 });
 
+const children: ChildProcess[] = [];
+
 afterEach(() => {
+  for (const child of children.splice(0)) child.kill("SIGKILL");
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -99,6 +103,7 @@ const start = (cwd: string, ...args: string[]): Run => {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  children.push(child);
   let output = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
     output += chunk;
@@ -198,7 +203,7 @@ describe("a project sync started while another downloads", () => {
       const second = await start(checkout, "sync", "project", "effect").done;
       expect(second.code).toBe(1);
       expect(second.output).toContain(
-        `Another sync is running in ${refs}: process ${String(pid)} on ${os.hostname()}`,
+        `Another sync is running in ${refs}: process ${String(pid)} on ${os.hostname()}. Try again when it finishes, or if it is not a sync, remove ${path.join(refs, `.sync-lock.${String(pid)}.${os.hostname()}`)}.`,
       );
       expect(staging(refs)).toEqual(staged);
 

@@ -122,6 +122,12 @@ Copies made by the Tools `refs` command have no `.ref.json`; `status` reports th
 `present, unmanaged`. `sync global --all` syncs each reference in turn, prints a summary, and
 fails if any failed.
 
+One `sync` runs at a time in each `refs/` and in the global directory; a second one fails at once
+and names the first. This holds for every global name, so two global syncs of different
+references do not run together. A sync that was killed leaves nothing in the way: the next one
+removes its lock and its half-made copy. If the error names a process that is not a sync, remove
+the lock folder it names.
+
 `sync` needs `git`, `curl` and `tar`. A tool's source matches the version its own CLI reports, so
 `cloudflare-cli`, `chrome-devtools`, `t3code` and `hledger` need `cf`, `chrome-devtools`, `t3` and
 `hledger` on `PATH`. `vite-plus`, `vite` and `vitest` read the global `vp`. `reaper-docs` alone

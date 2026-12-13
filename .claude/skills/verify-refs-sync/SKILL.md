@@ -96,7 +96,7 @@ These broken variants were each confirmed to fail at the sync commit:
 | `PScans` counts a crashed sync's claim as live (the code before the fix)                   | `RecoverableAfterCrash`                            |
 | `PSweeps` keeps staging folders                                                            | `NoLeftoverStaging`                                |
 | `PSweeps` keeps dead claims                                                                | `NoLeftoverLock`                                   |
-| `GlobalLocks = FALSE` (global syncs sweep without the lock)                                | `NeverDeletesLiveStaging`, `NeverTouchesUnmanaged` |
+| `GlobalLocks = FALSE` (global syncs sweep without the lock)                                | `OneSyncAtATime`; with it removed, `NeverDeletesLiveStaging`, then `ReaderSeesWholeSnapshot` |
 
 ## Fixed findings
 
@@ -113,8 +113,8 @@ Each was a broken rule on the code before the fix, replayed by a test in `src/co
 **Assumptions**:
 
 - **One host.** A claim records its pid and host. A claim from another host is never taken over, so a refs/ directory shared across hosts (a network drive) is not supported: a crash there leaves a claim that the error message names, for a person to remove.
-- **A dead pid stays dead.** A crashed sync's pid reused by another live process on the same host makes its claim look live, and syncs fail naming that pid until the process exits.
+- **A dead pid stays dead.** A crashed sync's pid reused by another live process on the same host, as after a reboot, makes its claim look live. Syncs then fail naming that pid and the claim to remove, so a person must remove it.
 - A user makes their own folder only where none exists. A user who replaces a managed folder in the instant between the reclassify and the rename is not modeled.
-- Renaming a folder onto a non-empty folder fails, so the final rename never replaces a user's folder.
+- Renaming a folder onto a non-empty folder fails, so the final rename never replaces a user's files. It can replace an empty folder made between the reclassify and the rename.
 
 **Left out**: `init` (the `.gitignore`, `info/exclude` and the worktree's `refs` link), `status`, the archive temp file the global download keeps in the OS temp folder, versions of rigging before the lock (their `refs/.sync-lock` is ignored, not removed), and timing.
