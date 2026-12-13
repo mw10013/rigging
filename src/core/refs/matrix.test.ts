@@ -188,9 +188,7 @@ const isGitDirectory = (name: string) =>
 
 const GIT_OWN_REFS = /(?:^|\/)refs\/(?:heads|tags|remotes)(?:\/|$)/u;
 
-// Inside a Git directory only what rigging could have written is kept:
-// info/exclude lines and anything under refs/ that Git did not make.
-const keptInGit = (shown: string) =>
+const isRiggingRefInGit = (shown: string) =>
   /\/refs\/./u.test(shown) && !GIT_OWN_REFS.test(shown);
 
 const contents = (file: string, inGit: boolean) => {
@@ -210,7 +208,7 @@ const tree = (scratch: string, directory: string, inGit = false): string[] =>
     .flatMap((entry) => {
       const file = path.join(directory, entry.name);
       const shown = path.relative(scratch, file);
-      const kept = !inGit || keptInGit(shown);
+      const kept = !inGit || isRiggingRefInGit(shown);
       if (entry.isSymbolicLink())
         return kept ? [`${shown} -> ${fs.readlinkSync(file)}`] : [];
       if (entry.isDirectory()) {
