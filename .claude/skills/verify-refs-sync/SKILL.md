@@ -83,19 +83,19 @@ To tell a real bug from a modeling error, replay the path against the real CLI, 
 
 These broken variants were each confirmed to fail at the sync commit:
 
-| Broken variant                                                                             | Fails                                              |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| `decide` answers `Missing` with a refusal                                                  | conformance (`decide` rows)                        |
-| `decide` drops the pinned-elsewhere check                                                  | conformance (`decide` rows)                        |
-| `classification` drops the `.git` check                                                    | conformance (`classification` row)                 |
-| `PRechecks` skips the reclassify and swaps out whatever is there (the code before the fix) | `NeverTouchesUnmanaged`                            |
-| `PFetches` goes straight to `recheck`, skipping `.ref.json`                                | `ReaderSeesWholeSnapshot`                          |
-| `DecideFor` drops `d \in others -> "Refuse"`                                               | `PinnedSnapshotKept`                               |
-| `PScans` ignores other claims                                                              | `OneSyncAtATime`, `NeverDeletesLiveStaging`        |
-| `PClaims` lists before it claims (the claim made in the next step)                         | `OneSyncAtATime`                                   |
-| `PScans` counts a crashed sync's claim as live (the code before the fix)                   | `RecoverableAfterCrash`                            |
-| `PSweeps` keeps staging folders                                                            | `NoLeftoverStaging`                                |
-| `PSweeps` keeps dead claims                                                                | `NoLeftoverLock`                                   |
+| Broken variant                                                                             | Fails                                                                                        |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `decide` answers `Missing` with a refusal                                                  | conformance (`decide` rows)                                                                  |
+| `decide` drops the pinned-elsewhere check                                                  | conformance (`decide` rows)                                                                  |
+| `classification` drops the `.git` check                                                    | conformance (`classification` row)                                                           |
+| `PRechecks` skips the reclassify and swaps out whatever is there (the code before the fix) | `NeverTouchesUnmanaged`                                                                      |
+| `PFetches` goes straight to `recheck`, skipping `.ref.json`                                | `ReaderSeesWholeSnapshot`                                                                    |
+| `DecideFor` drops `d \in others -> "Refuse"`                                               | `PinnedSnapshotKept`                                                                         |
+| `PScans` ignores other claims                                                              | `OneSyncAtATime`, `NeverDeletesLiveStaging`                                                  |
+| `PClaims` lists before it claims (the claim made in the next step)                         | `OneSyncAtATime`                                                                             |
+| `PScans` counts a crashed sync's claim as live (the code before the fix)                   | `RecoverableAfterCrash`                                                                      |
+| `PSweeps` keeps staging folders                                                            | `NoLeftoverStaging`                                                                          |
+| `PSweeps` keeps dead claims                                                                | `NoLeftoverLock`                                                                             |
 | `GlobalLocks = FALSE` (global syncs sweep without the lock)                                | `OneSyncAtATime`; with it removed, `NeverDeletesLiveStaging`, then `ReaderSeesWholeSnapshot` |
 
 ## Fixed findings
