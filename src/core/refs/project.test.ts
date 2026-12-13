@@ -7,6 +7,8 @@ import { describe, expect, it, layer } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 
 import * as Project from "./project.ts";
 
@@ -110,4 +112,113 @@ layer(NodeServices.layer)("Project.version", (it) => {
       }),
     ),
   );
+});
+
+const facts = (overrides: Partial<Project.GitFacts>): Project.GitFacts => ({
+  root: "/work/app",
+  gitDir: "/work/app/.git",
+  common: "/work/app/.git",
+  coreWorktree: Option.none(),
+  bare: false,
+  firstWorktree: "/work/first",
+  ...overrides,
+});
+
+const linkedFacts = {
+  root: "/work/linked",
+  gitDir: "/work/app/.git/worktrees/linked",
+};
+
+const BARE = Result.fail(
+  "/work/linked belongs to a bare repository, which has no main checkout to hold refs/",
+);
+
+layer(Path.layer)("Project.locate", (it) => {
+  const cases: readonly (readonly [
+    string,
+    Project.GitFacts,
+    Result.Result<Project.Checkout, string>,
+  ])[] = [
+    [
+      "a checkout whose git dir is the common dir is the main checkout",
+      facts({ coreWorktree: Option.some("/elsewhere"), bare: true }),
+      Result.succeed({
+        _tag: "Main",
+        root: "/work/app",
+        refs: "/work/app/refs",
+      }),
+    ],
+    [
+      "a linked worktree takes core.worktree first",
+      facts({
+        ...linkedFacts,
+        coreWorktree: Option.some("/work/core"),
+        bare: true,
+      }),
+      Result.succeed({
+        _tag: "Linked",
+        root: "/work/linked",
+        main: "/work/core",
+        common: "/work/app/.git",
+        refs: "/work/core/refs",
+      }),
+    ],
+    [
+      "core.worktree naming the checkout itself is the main checkout",
+      facts({ ...linkedFacts, coreWorktree: Option.some("/work/linked") }),
+      Result.succeed({
+        _tag: "Main",
+        root: "/work/linked",
+        refs: "/work/linked/refs",
+      }),
+    ],
+    [
+      "a bare repository has no main checkout, even with a .git common dir",
+      facts({ ...linkedFacts, bare: true }),
+      BARE,
+    ],
+    [
+      "a bare repository has no main checkout",
+      facts({ ...linkedFacts, common: "/work/repo.git", bare: true }),
+      BARE,
+    ],
+    [
+      "a .git common dir's parent is the main checkout",
+      facts(linkedFacts),
+      Result.succeed({
+        _tag: "Linked",
+        root: "/work/linked",
+        main: "/work/app",
+        common: "/work/app/.git",
+        refs: "/work/app/refs",
+      }),
+    ],
+    [
+      "any other common dir falls back to the first listed worktree",
+      facts({
+        ...linkedFacts,
+        gitDir: "/work/repo.git/worktrees/linked",
+        common: "/work/repo.git",
+      }),
+      Result.succeed({
+        _tag: "Linked",
+        root: "/work/linked",
+        main: "/work/first",
+        common: "/work/repo.git",
+        refs: "/work/first/refs",
+      }),
+    ],
+  ];
+  for (const [name, input, expected] of cases)
+    it.effect(name, () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        expect(
+          Result.mapError(
+            Project.locate(input, path),
+            (error) => error.message,
+          ),
+        ).toStrictEqual(expected);
+      }),
+    );
 });

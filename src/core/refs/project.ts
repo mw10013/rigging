@@ -4,6 +4,7 @@ import * as Yaml from "effect/encoding/Yaml";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as Process from "./process.ts";
@@ -90,48 +91,63 @@ const decode = <A, I>(schema: Schema.Codec<A, I>, input: I, file: string) =>
     Effect.mapError(() => new RefError({ message: `Invalid ${file}` })),
   );
 
-const mainCheckout = Effect.fn("Project.mainCheckout")(function* (
-  root: string,
-  common: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const gitDirectory = yield* Process.run(root, "git", [
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-dir",
-  ]);
-  if (gitDirectory === common) return root;
-  const worktree = yield* Process.run(root, "git", [
-    "--git-dir",
-    common,
-    "config",
-    "--get",
-    "core.worktree",
-  ]).pipe(Effect.option);
-  if (Option.isSome(worktree))
-    return yield* fs.realPath(path.resolve(common, worktree.value));
-  const bare = yield* Process.run(root, "git", [
-    "--git-dir",
-    common,
-    "rev-parse",
-    "--is-bare-repository",
-  ]);
-  if (bare === "true")
-    return yield* new RefError({
-      message: `${root} belongs to a bare repository, which has no main checkout to hold refs/`,
-    });
-  if (path.basename(common) === ".git") return path.dirname(common);
-  const first = (yield* Process.run(root, "git", [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z",
-  ])).split("\0")[0];
-  return yield* fs.realPath((first ?? "").slice("worktree ".length));
-});
+export interface GitFacts {
+  readonly root: string;
+  readonly gitDir: string;
+  readonly common: string;
+  readonly coreWorktree: Option.Option<string>;
+  readonly bare: boolean;
+  readonly firstWorktree: string;
+}
 
-const checkout = Effect.fn("Project.checkout")(function* (directory: string) {
+export type Checkout =
+  | { readonly _tag: "Main"; readonly root: string; readonly refs: string }
+  | {
+      readonly _tag: "Linked";
+      readonly root: string;
+      readonly main: string;
+      readonly common: string;
+      readonly refs: string;
+    };
+
+const mainOf = (facts: GitFacts, path: Path.Path) => {
+  if (facts.gitDir === facts.common) return Option.some(facts.root);
+  if (Option.isSome(facts.coreWorktree)) return facts.coreWorktree;
+  if (facts.bare) return Option.none();
+  if (path.basename(facts.common) === ".git")
+    return Option.some(path.dirname(facts.common));
+  return Option.some(facts.firstWorktree);
+};
+
+export const locate = (
+  facts: GitFacts,
+  path: Path.Path,
+): Result.Result<Checkout, RefError> =>
+  Option.match(mainOf(facts, path), {
+    onNone: () =>
+      Result.fail(
+        new RefError({
+          message: `${facts.root} belongs to a bare repository, which has no main checkout to hold refs/`,
+        }),
+      ),
+    onSome: (main): Result.Result<Checkout, RefError> => {
+      const refs = path.join(main, "refs");
+      return Result.succeed(
+        main === facts.root
+          ? { _tag: "Main", root: facts.root, refs }
+          : {
+              _tag: "Linked",
+              root: facts.root,
+              main,
+              common: facts.common,
+              refs,
+            },
+      );
+    },
+  });
+
+const gitFacts = Effect.fn("Project.gitFacts")(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* Process.run(directory, "git", [
     "rev-parse",
@@ -142,14 +158,53 @@ const checkout = Effect.fn("Project.checkout")(function* (directory: string) {
     "--path-format=absolute",
     "--git-common-dir",
   ]);
-  const main = yield* mainCheckout(root, common);
+  const gitDir = yield* Process.run(root, "git", [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-dir",
+  ]);
+  const coreWorktree = yield* Process.run(root, "git", [
+    "--git-dir",
+    common,
+    "config",
+    "--get",
+    "core.worktree",
+  ]).pipe(
+    Effect.option,
+    Effect.flatMap((worktree) =>
+      Effect.transposeOption(
+        Option.map(worktree, (worktree) =>
+          fs.realPath(path.resolve(common, worktree)),
+        ),
+      ),
+    ),
+  );
+  const bare = yield* Process.run(root, "git", [
+    "--git-dir",
+    common,
+    "rev-parse",
+    "--is-bare-repository",
+  ]);
+  const first = (yield* Process.run(root, "git", [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z",
+  ])).split("\0")[0];
   return {
     root,
-    main,
+    gitDir,
     common,
-    linked: root !== main,
-    refs: path.join(main, "refs"),
+    coreWorktree,
+    bare: bare === "true",
+    firstWorktree: yield* fs.realPath((first ?? "").slice("worktree ".length)),
   };
+});
+
+const checkout = Effect.fn("Project.checkout")(function* (directory: string) {
+  return yield* Effect.fromResult(
+    locate(yield* gitFacts(directory), yield* Path.Path),
+  );
 });
 
 export const version = Effect.fn("Project.version")(function* (
@@ -220,14 +275,12 @@ const load = Effect.fn("Project.load")(function* (
   };
 });
 
-const verifyLink = Effect.fn("Project.verifyLink")(function* (project: {
-  readonly root: string;
-  readonly refs: string;
-  readonly linked: boolean;
-}) {
+const verifyLink = Effect.fn("Project.verifyLink")(function* (
+  project: Checkout,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (!project.linked) {
+  if (project._tag === "Main") {
     if (
       (yield* fs.exists(project.refs)) &&
       (yield* fs.realPath(project.refs)) !== project.refs
@@ -279,7 +332,7 @@ const init = Effect.fn("Project.init")(function* (directory: string) {
     return yield* new RefError({
       message: `${project.refs} must be a real directory in the main checkout`,
     });
-  if (project.linked) {
+  if (project._tag === "Linked") {
     const exclude = path.join(project.common, "info", "exclude");
     const excluded = (yield* fs.exists(exclude))
       ? yield* fs.readFileString(exclude)
