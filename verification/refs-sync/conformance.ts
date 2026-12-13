@@ -55,8 +55,7 @@ const decideRows = ["none", "user", "partial", ...versions].flatMap((d) =>
   ),
 );
 
-// Every shape global.ts's entryAt can read, under the model value it stands for.
-const entries: readonly (readonly [string, Global.Entry])[] = [
+const entryShapesByModelValue: readonly (readonly [string, Global.Entry])[] = [
   ["none", { _tag: "Absent" }],
   ["user", { _tag: "Symlink" }],
   ["user", { _tag: "File" }],
@@ -69,7 +68,7 @@ const entries: readonly (readonly [string, Global.Entry])[] = [
   ["managed", { _tag: "Directory", entries: [".ref.json", "README.md"] }],
 ];
 
-const classifyRows = entries.map(([d, entry]) => [
+const classifyRows = entryShapesByModelValue.map(([d, entry]) => [
   d,
   JSON.stringify(entry),
   Global.classification(entry)._tag,

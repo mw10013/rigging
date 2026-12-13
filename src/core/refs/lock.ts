@@ -13,8 +13,11 @@ export class SyncInProgressError extends Schema.TaggedError<SyncInProgressError>
 
 const CLAIM = /^\.sync-lock\.(?<pid>\d+)\.(?<host>.+)$/u;
 
-const stagingOf = (name: string) =>
-  new RegExp(`^\\.${name}-[A-Za-z0-9]{6}$`, "u");
+const stagingPrefix = (name: string) => `.${name}-`;
+
+const isStagingOf = (entry: string, name: string) =>
+  entry.startsWith(stagingPrefix(name)) &&
+  /^[A-Za-z0-9]{6}$/u.test(entry.slice(stagingPrefix(name).length));
 
 const alive = (pid: number) =>
   Effect.sync(() => {
@@ -26,31 +29,17 @@ const alive = (pid: number) =>
     }
   });
 
-/**
- * A folder in `directory` for downloading `name`, removed when the scope
- * closes. A crash leaves it, and the next `exclusive` on `directory`
- * removes it.
- */
 export const staging = Effect.fnUntraced(function* (
   directory: string,
   name: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  return yield* fs.makeTempDirectoryScoped({ directory, prefix: `.${name}-` });
+  return yield* fs.makeTempDirectoryScoped({
+    directory,
+    prefix: stagingPrefix(name),
+  });
 });
 
-/**
- * Runs `use` while this process holds the sync lock of `directory`.
- *
- * The lock is one claim per process, a folder `.sync-lock.<pid>.<host>`.
- * A sync makes its claim before it lists the others, so of two syncs that
- * overlap, at least one sees the other. A claim from another host, or from
- * a pid still alive on this one, fails this sync; both may fail, and
- * neither changes anything. Holding the lock, a sync removes the claims of
- * dead pids and every staging folder of `names`, since only a holder makes
- * one. Assumes `directory` is used from one host: a claim from another
- * host is never taken over.
- */
 export const exclusive = Effect.fn("Lock.exclusive")(function* <A, E, R>(
   directory: string,
   names: readonly string[],
@@ -78,12 +67,11 @@ export const exclusive = Effect.fn("Lock.exclusive")(function* <A, E, R>(
             message: `Another sync is running in ${directory}: process ${other.pid} on ${other.host}. Try again when it finishes.${other.host === host ? "" : ` If it is not running, remove ${path.join(directory, entry)}.`}`,
           });
         }
-        const staged = names.map(stagingOf);
         yield* Effect.forEach(
           [
             ...stale,
             ...entries.filter((entry) =>
-              staged.some((pattern) => pattern.test(entry)),
+              names.some((name) => isStagingOf(entry, name)),
             ),
           ],
           (entry) =>

@@ -70,7 +70,6 @@ export const directory = Effect.fn("Global.directory")(function* (
 
 const MARKER = ".ref.json";
 
-/** What is at a global reference's path, as `entryAt` reads it. */
 export type Entry =
   | { readonly _tag: "Absent" }
   | { readonly _tag: "Symlink" }

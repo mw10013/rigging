@@ -26,10 +26,7 @@ const git = (cwd: string, ...args: string[]) =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-// A stand-in for curl: it writes its parent's pid (the sync's process) to
-// `started`, waits until `go` exists, then writes the prepared archive. It
-// exits when the sync dies, so a SIGKILL leaves nothing running.
-const FAKE_CURL = `#!/bin/sh
+const CURL_WAITING_FOR_GO = `#!/bin/sh
 out=""
 while [ $# -gt 0 ]; do
   if [ "$1" = "-o" ]; then out=$2; shift; fi
@@ -56,7 +53,9 @@ beforeEach(() => {
   bin = path.join(scratch, "bin");
   fs.mkdirSync(state);
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, "curl"), FAKE_CURL, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "curl"), CURL_WAITING_FOR_GO, {
+    mode: 0o755,
+  });
   const source = path.join(scratch, "archive", "effect-0000000");
   fs.mkdirSync(source, { recursive: true });
   fs.writeFileSync(path.join(source, "README.md"), "upstream\n");
@@ -123,9 +122,7 @@ const rigging = (cwd: string, ...args: string[]) => {
   return start(cwd, ...args).done;
 };
 
-// Resolves with the sync's pid once it is inside curl: it holds the lock and
-// its staging folder exists.
-const downloading = async () => {
+const syncPidInCurl = async () => {
   const started = path.join(state, "started");
   for (let waited = 0; waited < TIMEOUT; waited += 50) {
     if (fs.existsSync(started))
@@ -137,7 +134,7 @@ const downloading = async () => {
 
 const crashWhileDownloading = async (cwd: string, ...args: string[]) => {
   const run = start(cwd, ...args);
-  process.kill(await downloading(), "SIGKILL");
+  process.kill(await syncPidInCurl(), "SIGKILL");
   await run.done;
   fs.rmSync(path.join(state, "started"));
 };
@@ -194,7 +191,7 @@ describe("a project sync started while another downloads", () => {
     async () => {
       const checkout = project();
       const first = start(checkout, "sync", "project", "effect");
-      const pid = await downloading();
+      const pid = await syncPidInCurl();
       const refs = path.join(checkout, "refs");
       const staged = staging(refs);
 
@@ -246,7 +243,7 @@ describe("a folder made at refs/<name> while a project sync downloads", () => {
     async () => {
       const checkout = project();
       const run = start(checkout, "sync", "project", "effect");
-      await downloading();
+      await syncPidInCurl();
       const mine = path.join(checkout, "refs", "effect");
       fs.mkdirSync(mine);
       fs.writeFileSync(path.join(mine, "notes.md"), "mine\n");
