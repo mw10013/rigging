@@ -70,17 +70,18 @@ only those files does not build either stage:
 A rule is a path, with `*` only at its start or end. Builds still builds a push of no files, or
 of 3000 or more files or 20 or more commits. A changed list applies at the next `up`.
 
-Both stages deploy with one build token per app, `rigging <app>`, which `up` makes and owns. It
-never picks among the account's other tokens. Builds accepts only a user API token, so the token
-belongs to the user whose `CLOUDFLARE_API_TOKEN` runs `up`, and a team's builds break when that
-user leaves. When the token is missing, `up` mints a user API token with the permissions that
-`buildTokenGrants` in `src/cloudflare/deployed-stage.ts` lists, and registers it with Builds. It
-first deletes a dead Builds record and every API token of that name, so a run that stopped
-halfway converges. When the token's permissions differ from the list, `up` updates the API token
-in place, which keeps its id and secret. Only these two writes need User API Tokens Edit on
-`CLOUDFLARE_API_TOKEN`. `up` settles the token before it deploys anything, so a missing
-permission fails first. `up --dry-run` prints the change to the token, and `check` reports a
-missing token or permissions that differ.
+Both stages of an app deploy with one build token, `rigging <app>`. `up` makes it and keeps it
+current, and never uses the account's other tokens. Its permissions are `buildTokenGrants` in
+`src/cloudflare/deployed-stage.ts`.
+
+- No token: `up` mints a user API token and registers it with Builds. It first deletes a dead
+  Builds record and any API token of that name, so a run that stopped halfway converges.
+- Different permissions: `up` updates the API token in place. The token keeps its id and secret.
+
+Only these two writes need User API Tokens Edit on `CLOUDFLARE_API_TOKEN`. `up` settles the token
+before it deploys anything. `up --dry-run` prints the token change, and `check` reports a missing
+token or different permissions. Builds accepts only a user API token, so the token belongs to the
+user who runs `up`. A team's builds break when that user leaves the account.
 
 `rigging stage destroy <stage> --confirm <app>-website-<stage>` retires a deployed stage,
 production included, with its D1 and Durable Object data. It is the only command that destroys
