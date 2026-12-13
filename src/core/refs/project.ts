@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import * as Lock from "./lock.ts";
 import * as Process from "./process.ts";
 
 class RefError extends Schema.TaggedError<RefError>()("RefError", {
@@ -47,6 +48,7 @@ export const sources = {
   },
 } as const;
 export type Reference = keyof typeof sources;
+const REFERENCES = Object.keys(sources) as readonly Reference[];
 
 export const tagRef = (reference: Reference, version: string) =>
   `refs/tags/${sources[reference].tag}${version}`;
@@ -99,7 +101,6 @@ export interface GitFacts {
   readonly common: string;
   readonly coreWorktree: Option.Option<string>;
   readonly bare: boolean;
-  readonly firstWorktree: Option.Option<string>;
 }
 
 export type Checkout =
@@ -112,39 +113,38 @@ export type Checkout =
       readonly refs: string;
     };
 
-const mainOf = (facts: GitFacts, path: Path.Path) => {
-  if (facts.gitDir === facts.common) return Option.some(facts.root);
-  if (Option.isSome(facts.coreWorktree)) return facts.coreWorktree;
-  if (facts.bare) return Option.none();
-  if (path.basename(facts.common) === ".git")
-    return Option.some(path.dirname(facts.common));
-  return facts.firstWorktree;
-};
-
-export const locate = (
+const mainOf = (
   facts: GitFacts,
   path: Path.Path,
-): Result.Result<Checkout, RefError> => {
-  const main = mainOf(facts, path);
-  if (Option.isNone(main))
+): Result.Result<string, RefError> => {
+  if (facts.gitDir === facts.common) return Result.succeed(facts.root);
+  if (Option.isSome(facts.coreWorktree))
+    return Result.succeed(facts.coreWorktree.value);
+  if (facts.bare)
     return Result.fail(
       new RefError({
         message: `${facts.root} belongs to a bare repository, which has no main checkout to hold refs/`,
       }),
     );
-  const refs = path.join(main.value, "refs");
-  return Result.succeed(
-    main.value === facts.root
-      ? { _tag: "Main", root: facts.root, refs }
-      : {
-          _tag: "Linked",
-          root: facts.root,
-          main: main.value,
-          common: facts.common,
-          refs,
-        },
+  if (path.basename(facts.common) === ".git")
+    return Result.succeed(path.dirname(facts.common));
+  return Result.fail(
+    new RefError({
+      message: `${facts.root} is a linked worktree of a repository whose Git directory, ${facts.common}, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead`,
+    }),
   );
 };
+
+export const locate = (
+  facts: GitFacts,
+  path: Path.Path,
+): Result.Result<Checkout, RefError> =>
+  Result.map(mainOf(facts, path), (main): Checkout => {
+    const refs = path.join(main, "refs");
+    return main === facts.root
+      ? { _tag: "Main", root: facts.root, refs }
+      : { _tag: "Linked", root: facts.root, main, common: facts.common, refs };
+  });
 
 export type Found =
   | { readonly _tag: "Missing" }
@@ -242,26 +242,12 @@ const gitFacts = Effect.fn("Project.gitFacts")(function* (directory: string) {
     "rev-parse",
     "--is-bare-repository",
   ]);
-  const facts: GitFacts = {
+  return {
     root,
     gitDir,
     common,
     coreWorktree,
     bare: bare === "true",
-    firstWorktree: Option.none(),
-  };
-  if (facts.bare || Option.isSome(mainOf(facts, path))) return facts;
-  const first = (yield* Process.run(root, "git", [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z",
-  ])).split("\0")[0];
-  return {
-    ...facts,
-    firstWorktree: Option.some(
-      yield* fs.realPath((first ?? "").slice("worktree ".length)),
-    ),
   };
 });
 
@@ -454,10 +440,7 @@ const download = Effect.fn("Project.download")(function* (
   );
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const staging = yield* fs.makeTempDirectoryScoped({
-        directory: project.refs,
-        prefix: `.${reference}-`,
-      });
+      const staging = yield* Lock.staging(project.refs, reference);
       const archive = path.join(staging, "source.tar.gz");
       const contents = path.join(staging, "contents");
       const backup = path.join(staging, "previous");
@@ -486,7 +469,12 @@ const download = Effect.fn("Project.download")(function* (
       );
       yield* Effect.uninterruptible(
         Effect.gen(function* () {
-          const previous = yield* fs.exists(destination);
+          const found = yield* inspect(project.refs, reference);
+          if (found._tag === "Unmanaged")
+            return yield* new RefError({
+              message: `${destination} appeared during the sync without .ref.json, so it was left alone`,
+            });
+          const previous = found._tag === "Snapshot";
           if (previous) yield* fs.rename(destination, backup);
           yield* fs
             .rename(contents, destination)
@@ -558,26 +546,6 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
   });
 });
 
-const withWorktreeLock = <A, E, R>(refs: string, use: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const lock = path.join(refs, ".sync-lock");
-    return yield* Effect.acquireUseRelease(
-      fs.makeDirectory(lock).pipe(
-        Effect.mapError((error) =>
-          error.reason._tag === "AlreadyExists"
-            ? new RefError({
-                message: `Cannot acquire ${lock}; another sync may be running. If a previous process crashed, remove this directory before retrying.`,
-              })
-            : error,
-        ),
-      ),
-      () => use,
-      () => fs.remove(lock, { recursive: true }).pipe(Effect.orDie),
-    );
-  });
-
 export const sync = Effect.fn("Project.sync")(function* (
   directory: string,
   reference: Reference = "effect",
@@ -585,8 +553,9 @@ export const sync = Effect.fn("Project.sync")(function* (
   const project = yield* checkout(directory);
   const wanted = yield* want(project.root, reference);
   yield* init(project);
-  return yield* withWorktreeLock(
+  return yield* Lock.exclusive(
     project.refs,
+    REFERENCES,
     syncReference(project, reference, wanted),
   );
 });
@@ -600,9 +569,7 @@ const matching = Effect.fn("Project.matching")(function* (root: string) {
     yield* fs.readFileString(file),
     file,
   );
-  return (Object.keys(sources) as Reference[]).filter((reference) =>
-    declares(manifest, reference),
-  );
+  return REFERENCES.filter((reference) => declares(manifest, reference));
 });
 
 export const statusAll = Effect.fn("Project.statusAll")(function* (
@@ -635,6 +602,10 @@ export const syncAll = Effect.fn("Project.syncAll")(function* (
   if (references.length === 0)
     return "No supported project dependencies declared; refs initialized";
   return (yield* Effect.forEach(wants, ([reference, wanted]) =>
-    withWorktreeLock(project.refs, syncReference(project, reference, wanted)),
+    Lock.exclusive(
+      project.refs,
+      REFERENCES,
+      syncReference(project, reference, wanted),
+    ),
   )).join("\n");
 });

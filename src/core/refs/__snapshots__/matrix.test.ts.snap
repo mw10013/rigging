@@ -1545,12 +1545,14 @@ ERROR
 
 exports[`refs project matrix > separate-linked / effect current / status project effect 1`] = `
 {
-  "code": 0,
+  "code": 1,
   "command": "refs status project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "",
-  "stdout": "effect: missing; want 4.1.4
+  "stderr": "
+ERROR
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
+  "stdout": "",
   "tree": [
     "separate/",
     "separate/.git: "gitdir: <tmp>/separate.git\\n"",
@@ -1571,14 +1573,9 @@ exports[`refs project matrix > separate-linked / effect current / sync project e
   "code": 1,
   "command": "refs sync project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
-fatal: Could not read from remote repository.
-
-Please make sure you have the correct access rights
-and the repository exists.
-
+  "stderr": "
 ERROR
-  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
   "stdout": "",
   "tree": [
@@ -1590,22 +1587,22 @@ ERROR
     "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
     "separate-linked/",
     "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
-    "separate-linked/.gitignore: "/refs\\n"",
     "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
-    "separate-linked/refs -> <tmp>/separate.git/refs",
-    "separate.git/info/exclude: "/refs\\n"",
+    "separate.git/info/exclude: """,
   ],
 }
 `;
 
 exports[`refs project matrix > separate-linked / effect missing / status project effect 1`] = `
 {
-  "code": 0,
+  "code": 1,
   "command": "refs status project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "",
-  "stdout": "effect: missing; want 4.1.4
+  "stderr": "
+ERROR
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
+  "stdout": "",
   "tree": [
     "separate/",
     "separate/.git: "gitdir: <tmp>/separate.git\\n"",
@@ -1623,14 +1620,9 @@ exports[`refs project matrix > separate-linked / effect missing / sync project e
   "code": 1,
   "command": "refs sync project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
-fatal: Could not read from remote repository.
-
-Please make sure you have the correct access rights
-and the repository exists.
-
+  "stderr": "
 ERROR
-  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
   "stdout": "",
   "tree": [
@@ -1639,22 +1631,22 @@ ERROR
     "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
     "separate-linked/",
     "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
-    "separate-linked/.gitignore: "/refs\\n"",
     "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
-    "separate-linked/refs -> <tmp>/separate.git/refs",
-    "separate.git/info/exclude: "/refs\\n"",
+    "separate.git/info/exclude: """,
   ],
 }
 `;
 
 exports[`refs project matrix > separate-linked / effect other-repository / status project effect 1`] = `
 {
-  "code": 0,
+  "code": 1,
   "command": "refs status project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "",
-  "stdout": "effect: missing; want 4.1.4
+  "stderr": "
+ERROR
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
+  "stdout": "",
   "tree": [
     "separate/",
     "separate/.git: "gitdir: <tmp>/separate.git\\n"",
@@ -1675,14 +1667,9 @@ exports[`refs project matrix > separate-linked / effect other-repository / sync 
   "code": 1,
   "command": "refs sync project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
-fatal: Could not read from remote repository.
-
-Please make sure you have the correct access rights
-and the repository exists.
-
+  "stderr": "
 ERROR
-  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
   "stdout": "",
   "tree": [
@@ -1694,22 +1681,22 @@ ERROR
     "separate/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
     "separate-linked/",
     "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
-    "separate-linked/.gitignore: "/refs\\n"",
     "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
-    "separate-linked/refs -> <tmp>/separate.git/refs",
-    "separate.git/info/exclude: "/refs\\n"",
+    "separate.git/info/exclude: """,
   ],
 }
 `;
 
 exports[`refs project matrix > separate-linked / effect stale / status project effect 1`] = `
 {
-  "code": 0,
+  "code": 1,
   "command": "refs status project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "",
-  "stdout": "effect: missing; want 4.1.4
+  "stderr": "
+ERROR
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
+  "stdout": "",
   "tree": [
     "separate/",
     "separate/.git: "gitdir: <tmp>/separate.git\\n"",
@@ -1730,14 +1717,9 @@ exports[`refs project matrix > separate-linked / effect stale / sync project eff
   "code": 1,
   "command": "refs sync project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
-fatal: Could not read from remote repository.
-
-Please make sure you have the correct access rights
-and the repository exists.
-
+  "stderr": "
 ERROR
-  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
   "stdout": "",
   "tree": [
@@ -1749,22 +1731,22 @@ ERROR
     "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
     "separate-linked/",
     "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
-    "separate-linked/.gitignore: "/refs\\n"",
     "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
-    "separate-linked/refs -> <tmp>/separate.git/refs",
-    "separate.git/info/exclude: "/refs\\n"",
+    "separate.git/info/exclude: """,
   ],
 }
 `;
 
 exports[`refs project matrix > separate-linked / effect unmanaged / status project effect 1`] = `
 {
-  "code": 0,
+  "code": 1,
   "command": "refs status project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "",
-  "stdout": "effect: missing; want 4.1.4
+  "stderr": "
+ERROR
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
+  "stdout": "",
   "tree": [
     "separate/",
     "separate/.git: "gitdir: <tmp>/separate.git\\n"",
@@ -1785,14 +1767,9 @@ exports[`refs project matrix > separate-linked / effect unmanaged / sync project
   "code": 1,
   "command": "refs sync project effect",
   "cwd": "<tmp>/separate-linked",
-  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
-fatal: Could not read from remote repository.
-
-Please make sure you have the correct access rights
-and the repository exists.
-
+  "stderr": "
 ERROR
-  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+  <tmp>/separate-linked is a linked worktree of a repository whose Git directory, <tmp>/separate.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead
 ",
   "stdout": "",
   "tree": [
@@ -1804,10 +1781,8 @@ ERROR
     "separate/refs/effect/notes.md: "mine\\n"",
     "separate-linked/",
     "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
-    "separate-linked/.gitignore: "/refs\\n"",
     "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
-    "separate-linked/refs -> <tmp>/separate.git/refs",
-    "separate.git/info/exclude: "/refs\\n"",
+    "separate.git/info/exclude: """,
   ],
 }
 `;

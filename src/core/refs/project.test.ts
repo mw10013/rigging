@@ -120,7 +120,6 @@ const facts = (overrides: Partial<Project.GitFacts>): Project.GitFacts => ({
   common: "/work/app/.git",
   coreWorktree: Option.none(),
   bare: false,
-  firstWorktree: Option.some("/work/first"),
   ...overrides,
 });
 
@@ -194,19 +193,15 @@ layer(Path.layer)("Project.locate", (it) => {
       }),
     ],
     [
-      "any other common dir falls back to the first listed worktree",
+      "any other common dir names no main checkout, so it is refused",
       facts({
         ...linkedFacts,
         gitDir: "/work/repo.git/worktrees/linked",
         common: "/work/repo.git",
       }),
-      Result.succeed({
-        _tag: "Linked",
-        root: "/work/linked",
-        main: "/work/first",
-        common: "/work/repo.git",
-        refs: "/work/first/refs",
-      }),
+      Result.fail(
+        "/work/linked is a linked worktree of a repository whose Git directory, /work/repo.git, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead",
+      ),
     ],
   ];
   for (const [name, input, expected] of cases)

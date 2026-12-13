@@ -102,7 +102,9 @@ first dependency that fails. It never replaces a `refs/<name>` it did not create
 Every worktree of a repository shares the main checkout's `refs/`. A linked worktree gets a `refs`
 symlink to it, and the repository's `.git/info/exclude` gets `/refs`, so the main checkout's copy
 stays untracked. `sync` refuses to replace a snapshot whose version another worktree still pins exactly. A worktree
-of a bare repository is refused, since no main checkout holds `refs/`.
+of a bare repository is refused, since no main checkout holds `refs/`. So is a linked worktree of a
+checkout made with `git init --separate-git-dir`, since Git does not record where that checkout
+is. Run `sync` in the main checkout instead.
 
 Global references are shared by every project: `cloudflare-docs`, `cloudflare-cli`,
 `chrome-devtools`, `t3code`, `cursor-plugins`, `reaper-docs`, `hledger`, `vite-plus`, `vite` and
@@ -119,6 +121,12 @@ leaves any other folder, symlink or file of that name alone and fails, so move i
 Copies made by the Tools `refs` command have no `.ref.json`; `status` reports them as
 `present, unmanaged`. `sync global --all` syncs each reference in turn, prints a summary, and
 fails if any failed.
+
+One `sync` runs at a time in each `refs/` and in the global directory; a second one fails at once
+and names the first. This holds for every global name, so two global syncs of different
+references do not run together. A sync that was killed leaves nothing in the way: the next one
+removes its lock and its half-made copy. If the error names a process that is not a sync, remove
+the lock folder it names.
 
 `sync` needs `git`, `curl` and `tar`. A tool's source matches the version its own CLI reports, so
 `cloudflare-cli`, `chrome-devtools`, `t3code` and `hledger` need `cf`, `chrome-devtools`, `t3` and
