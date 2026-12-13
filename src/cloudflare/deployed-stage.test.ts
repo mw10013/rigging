@@ -678,14 +678,15 @@ describe("up and check", () => {
   const MINTED = "minted-s3cr3t";
   const groupId = (scope: string, group: string) => `${scope}/${group}`;
   const grants = buildTokenGrants("account-1", "user-1");
-  /** The policies rigging wants, listed in reverse, as Cloudflare may answer them. */
-  const wanted = grants.toReversed().map(({ scope, resource, names }) => ({
-    effect: "allow",
-    resources: { [resource]: "*" },
-    permission_groups: names
-      .toReversed()
-      .map((group) => ({ id: groupId(scope, group) })),
-  }));
+  const wantedOutOfOrder = grants
+    .toReversed()
+    .map(({ scope, resource, names }) => ({
+      effect: "allow",
+      resources: { [resource]: "*" },
+      permission_groups: names
+        .toReversed()
+        .map((group) => ({ id: groupId(scope, group) })),
+    }));
   interface ApiToken {
     readonly id: string;
     readonly name: string;
@@ -845,7 +846,7 @@ export default Schema.Struct({
       ]),
     );
     records = [registered];
-    tokens = [{ id: "token-0", name: tokenName, policies: wanted }];
+    tokens = [{ id: "token-0", name: tokenName, policies: wantedOutOfOrder }];
     env = {
       CLOUDFLARE_API_TOKEN: "api-token",
       CLOUDFLARE_ACCOUNT_ID: "account-1",
@@ -982,7 +983,9 @@ export default Schema.Struct({
   });
 
   it("updates the token's permissions in place, keeping its Builds record", async () => {
-    tokens = [{ id: "token-0", name: tokenName, policies: wanted.slice(1) }];
+    tokens = [
+      { id: "token-0", name: tokenName, policies: wantedOutOfOrder.slice(1) },
+    ];
     expect(failureOf(await run())).toBe("");
     const [updated] = writes();
     expect(updated).toMatchObject({
@@ -1083,7 +1086,9 @@ export default Schema.Struct({
       ]),
     );
     const checked = () => provide(check("staging"));
-    tokens = [{ id: "token-0", name: tokenName, policies: wanted.slice(1) }];
+    tokens = [
+      { id: "token-0", name: tokenName, policies: wantedOutOfOrder.slice(1) },
+    ];
     expect(failureOf(await checked())).toContain(
       `the build token ${tokenName}'s permissions differ from rigging's`,
     );

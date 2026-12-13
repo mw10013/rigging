@@ -174,7 +174,6 @@ const Policies = Schema.Array(
 );
 export type Policies = typeof Policies.Type;
 
-/** What Cloudflare holds under the build token's name: its Builds record and the user API tokens. */
 export interface ObservedBuildToken {
   readonly record: Option.Option<{
     readonly uuid: string;
@@ -186,11 +185,6 @@ export interface ObservedBuildToken {
   }[];
 }
 
-/**
- * The app's one build token. An update keeps the API token's id and secret, so its Builds record
- * stays valid. A create starts clean, so a run that stopped between minting and registering
- * converges.
- */
 export type BuildTokenStep =
   | { readonly _tag: "Keep"; readonly uuid: string }
   | { readonly _tag: "Update"; readonly uuid: string; readonly tokenId: string }
@@ -562,11 +556,6 @@ const isSuccess = (status: number) => status >= 200 && status < 300;
 
 const isGone = (status: number) => isSuccess(status) || status === 404;
 
-/**
- * Sends `request`, built from the account's API URL or {@link CLOUDFLARE_USER_API}, with the user
- * API token, and fails naming `what` unless the API answers a status `accepts` takes. Builds and
- * Workers custom domains take only a user API token.
- */
 const cloudflareApi = Effect.fn("DeployedStage.cloudflareApi")(function* (
   what: string,
   request: (account: string) => HttpClientRequest.HttpClientRequest,
@@ -630,7 +619,6 @@ const cloudflareResult = <
 
 const PER_PAGE = 50;
 
-/** Reads every page: a page shorter than asked for is the last. */
 const cloudflareList = Effect.fnUntraced(function* <
   S extends Schema.Top & { readonly DecodingServices: never },
 >(what: string, item: S, url: (account: string) => string) {
@@ -652,7 +640,6 @@ const cloudflareList = Effect.fnUntraced(function* <
   }
 });
 
-/** The permissions that deploy every current stage, measured 2026-12-13. */
 export const buildTokenGrants = (account: string, user: string) =>
   [
     {
@@ -697,7 +684,6 @@ export const buildTokenGrants = (account: string, user: string) =>
 
 const buildTokenName = () => `rigging ${app().name}`;
 
-/** Permission group names repeat across scopes; only the id names one. */
 const wantedPolicies = Effect.fn("DeployedStage.wantedPolicies")(function* (
   name: string,
 ) {
@@ -808,11 +794,6 @@ const tokenProblem = (name: string) =>
     Create: () => `the build token ${name} does not exist`,
   });
 
-/**
- * Makes the app's build token match {@link buildTokenGrants} and returns its uuid. Builds accepts
- * only a user API token, so the token belongs to the user whose CLOUDFLARE_API_TOKEN runs this.
- * The secret goes to Builds in a request body, never through `cf`'s arguments or a log line.
- */
 const ensureBuildToken = Effect.fn("DeployedStage.ensureBuildToken")(
   function* () {
     const { name, wanted, step } = yield* readBuildToken();
