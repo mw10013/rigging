@@ -101,7 +101,6 @@ export interface GitFacts {
   readonly common: string;
   readonly coreWorktree: Option.Option<string>;
   readonly bare: boolean;
-  readonly firstWorktree: Option.Option<string>;
 }
 
 export type Checkout =
@@ -114,39 +113,38 @@ export type Checkout =
       readonly refs: string;
     };
 
-const mainOf = (facts: GitFacts, path: Path.Path) => {
-  if (facts.gitDir === facts.common) return Option.some(facts.root);
-  if (Option.isSome(facts.coreWorktree)) return facts.coreWorktree;
-  if (facts.bare) return Option.none();
-  if (path.basename(facts.common) === ".git")
-    return Option.some(path.dirname(facts.common));
-  return facts.firstWorktree;
-};
-
-export const locate = (
+const mainOf = (
   facts: GitFacts,
   path: Path.Path,
-): Result.Result<Checkout, RefError> => {
-  const main = mainOf(facts, path);
-  if (Option.isNone(main))
+): Result.Result<string, RefError> => {
+  if (facts.gitDir === facts.common) return Result.succeed(facts.root);
+  if (Option.isSome(facts.coreWorktree))
+    return Result.succeed(facts.coreWorktree.value);
+  if (facts.bare)
     return Result.fail(
       new RefError({
         message: `${facts.root} belongs to a bare repository, which has no main checkout to hold refs/`,
       }),
     );
-  const refs = path.join(main.value, "refs");
-  return Result.succeed(
-    main.value === facts.root
-      ? { _tag: "Main", root: facts.root, refs }
-      : {
-          _tag: "Linked",
-          root: facts.root,
-          main: main.value,
-          common: facts.common,
-          refs,
-        },
+  if (path.basename(facts.common) === ".git")
+    return Result.succeed(path.dirname(facts.common));
+  return Result.fail(
+    new RefError({
+      message: `${facts.root} is a linked worktree of a repository whose Git directory, ${facts.common}, lives apart from its main checkout. Git does not record where that checkout is, so refs/ has no known place. Run this in the main checkout instead`,
+    }),
   );
 };
+
+export const locate = (
+  facts: GitFacts,
+  path: Path.Path,
+): Result.Result<Checkout, RefError> =>
+  Result.map(mainOf(facts, path), (main): Checkout => {
+    const refs = path.join(main, "refs");
+    return main === facts.root
+      ? { _tag: "Main", root: facts.root, refs }
+      : { _tag: "Linked", root: facts.root, main, common: facts.common, refs };
+  });
 
 export type Found =
   | { readonly _tag: "Missing" }
@@ -244,26 +242,12 @@ const gitFacts = Effect.fn("Project.gitFacts")(function* (directory: string) {
     "rev-parse",
     "--is-bare-repository",
   ]);
-  const facts: GitFacts = {
+  return {
     root,
     gitDir,
     common,
     coreWorktree,
     bare: bare === "true",
-    firstWorktree: Option.none(),
-  };
-  if (facts.bare || Option.isSome(mainOf(facts, path))) return facts;
-  const first = (yield* Process.run(root, "git", [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z",
-  ])).split("\0")[0];
-  return {
-    ...facts,
-    firstWorktree: Option.some(
-      yield* fs.realPath((first ?? "").slice("worktree ".length)),
-    ),
   };
 });
 

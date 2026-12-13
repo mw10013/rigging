@@ -267,7 +267,7 @@ describe("a folder made at refs/<name> while a project sync downloads", () => {
 });
 
 describe("a linked worktree of a --separate-git-dir checkout", () => {
-  it.fails(
+  it(
     "keeps refs out of the Git directory",
     async () => {
       const main = path.join(scratch, "separate");
@@ -284,16 +284,16 @@ describe("a linked worktree of a --separate-git-dir checkout", () => {
       git(main, "worktree", "add", "-q", worktree);
       const before = fs.readdirSync(path.join(gitDir, "refs")).toSorted();
 
-      await rigging(worktree, "sync", "project", "effect");
+      const result = await rigging(worktree, "sync", "project", "effect");
 
       expect(fs.readdirSync(path.join(gitDir, "refs")).toSorted()).toEqual(
         before,
       );
-      const link = path.join(worktree, "refs");
-      if (fs.existsSync(link))
-        expect(fs.realpathSync(link).startsWith(`${gitDir}${path.sep}`)).toBe(
-          false,
-        );
+      expect(fs.existsSync(path.join(worktree, "refs"))).toBe(false);
+      expect(result.code).toBe(1);
+      expect(result.output).toContain(
+        `${worktree} is a linked worktree of a repository whose Git directory, ${gitDir}, lives apart from its main checkout`,
+      );
     },
     TIMEOUT,
   );
