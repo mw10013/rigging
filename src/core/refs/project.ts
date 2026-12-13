@@ -284,10 +284,7 @@ export const version = Effect.fn("Project.version")(function* (
         message: `${dependency}: ${pin} needs ${workspaceFile}`,
       });
     const yaml = yield* fs.readFileString(workspaceFile);
-    const workspace = yield* Effect.try({
-      try: () => Yaml.parse(yaml),
-      catch: () => new RefError({ message: `Invalid ${workspaceFile}` }),
-    }).pipe(
+    const workspace = yield* Effect.fromResult(Yaml.parse(yaml)).pipe(
       Effect.flatMap((value) =>
         Schema.decodeUnknownEffect(WorkspaceCatalogs)(value),
       ),
