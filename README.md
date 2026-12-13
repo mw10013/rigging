@@ -102,7 +102,9 @@ first dependency that fails. It never replaces a `refs/<name>` it did not create
 Every worktree of a repository shares the main checkout's `refs/`. A linked worktree gets a `refs`
 symlink to it, and the repository's `.git/info/exclude` gets `/refs`, so the main checkout's copy
 stays untracked. `sync` refuses to replace a snapshot whose version another worktree still pins exactly. A worktree
-of a bare repository is refused, since no main checkout holds `refs/`.
+of a bare repository is refused, since no main checkout holds `refs/`. So is a linked worktree of a
+checkout made with `git init --separate-git-dir`, since Git does not record where that checkout
+is. Run `sync` in the main checkout instead.
 
 Global references are shared by every project: `cloudflare-docs`, `cloudflare-cli`,
 `chrome-devtools`, `t3code`, `cursor-plugins`, `reaper-docs`, `hledger`, `vite-plus`, `vite` and
