@@ -33,12 +33,14 @@ import {
   type BuildConfig,
   buildDrift,
   buildPlan,
+  buildTokenGrants,
+  buildTokenPlan,
   canonicalBuild,
+  check,
   destroy,
   ensureWebsite,
   readBuildConfig,
   replacesWebsite,
-  SHARED_BUILD_TOKEN,
   stageVariables,
   staleVariables,
   up,
@@ -63,6 +65,7 @@ const configFor = (
   },
   production_settings: {
     ...canonical.production_settings,
+    build_token_uuid: canonical.production_settings.build_token_uuid ?? TOKEN,
     environment_variables: {},
     ...overrides.production_settings,
   },
@@ -193,6 +196,88 @@ describe("buildPlan", () => {
     expect(
       buildPlan(canonical, "baton", Option.some(configFor(canonical))),
     ).toStrictEqual([]);
+  });
+});
+
+describe("buildTokenPlan", () => {
+  const policy = (resource: string, ...groups: readonly string[]) => ({
+    effect: "allow",
+    resources: { [resource]: "*" },
+    permission_groups: groups.map((id) => ({ id })),
+  });
+  const wanted = [
+    policy("com.cloudflare.api.account.a1", "d1-write", "scripts-write"),
+    policy("com.cloudflare.api.account.zone.*", "routes-write"),
+  ];
+  const record = Option.some({ uuid: "uuid-1", tokenId: "token-1" });
+
+  it("keeps a registered token whose permissions match, in any order", () => {
+    expect(
+      buildTokenPlan(
+        {
+          record,
+          apiTokens: [
+            {
+              id: "token-1",
+              policies: [
+                policy("com.cloudflare.api.account.zone.*", "routes-write"),
+                policy("com.cloudflare.api.account.a1", "scripts-write"),
+                policy("com.cloudflare.api.account.a1", "d1-write"),
+              ],
+            },
+          ],
+        },
+        wanted,
+      ),
+    ).toStrictEqual({ _tag: "Keep", uuid: "uuid-1" });
+  });
+
+  it("updates a registered token whose permissions differ, on any resource", () => {
+    for (const policies of [
+      [policy("com.cloudflare.api.account.a1", "d1-write", "scripts-write")],
+      [
+        policy("com.cloudflare.api.account.a2", "d1-write", "scripts-write"),
+        policy("com.cloudflare.api.account.zone.*", "routes-write"),
+      ],
+    ])
+      expect(
+        buildTokenPlan(
+          { record, apiTokens: [{ id: "token-1", policies }] },
+          wanted,
+        ),
+      ).toStrictEqual({ _tag: "Update", uuid: "uuid-1", tokenId: "token-1" });
+  });
+
+  it("creates the token when Builds has none, deleting every API token of its name", () => {
+    expect(
+      buildTokenPlan(
+        {
+          record: Option.none(),
+          apiTokens: [
+            { id: "token-1", policies: wanted },
+            { id: "token-2", policies: [] },
+          ],
+        },
+        wanted,
+      ),
+    ).toStrictEqual({
+      _tag: "Create",
+      deadRecord: Option.none(),
+      strayTokens: ["token-1", "token-2"],
+    });
+  });
+
+  it("replaces a record whose API token is gone", () => {
+    expect(
+      buildTokenPlan(
+        { record, apiTokens: [{ id: "token-2", policies: wanted }] },
+        wanted,
+      ),
+    ).toStrictEqual({
+      _tag: "Create",
+      deadRecord: Option.some("uuid-1"),
+      strayTokens: ["token-2"],
+    });
   });
 });
 
@@ -390,7 +475,6 @@ case "$*" in
     if [ -f "$DEVKIT_FAKES/config.json" ]; then cat "$DEVKIT_FAKES/config.json"
     else cat "$DEVKIT_FAKES/config.err" >&2; exit 1; fi ;;
   "builds workers edit "*) printf '%s' "$6" > "$DEVKIT_FAKES/settings.json" ;;
-  "builds tokens list") cat "$DEVKIT_FAKES/tokens.json" ;;
   "builds create "*)
     echo "$*" > "$DEVKIT_FAKES/build.args"
     echo '{"build_uuid":"b1","status":"queued","build_outcome":null}' ;;
@@ -583,12 +667,36 @@ describe("ensureWebsite", () => {
   });
 });
 
-describe("up", () => {
+describe("up and check", () => {
   const { fake, read } = useFakes();
   const { name, root: workspace } = app();
+  const tokenName = `rigging ${name}`;
   const schemaModule = pathToFileURL(
     path.join(workspace, "node_modules/effect/dist/Schema.js"),
   ).href;
+  const API = "https://api.cloudflare.com/client/v4";
+  const MINTED = "minted-s3cr3t";
+  const groupId = (scope: string, group: string) => `${scope}/${group}`;
+  const grants = buildTokenGrants("account-1", "user-1");
+  const wantedOutOfOrder = grants
+    .toReversed()
+    .map(({ scope, resource, names }) => ({
+      effect: "allow",
+      resources: { [resource]: "*" },
+      permission_groups: names
+        .toReversed()
+        .map((group) => ({ id: groupId(scope, group) })),
+    }));
+  interface ApiToken {
+    readonly id: string;
+    readonly name: string;
+    readonly policies: unknown;
+  }
+  interface BuildTokenRecord {
+    readonly build_token_uuid: string;
+    readonly build_token_name: string;
+    readonly cloudflare_token_id: string;
+  }
   let root = "";
   let requests: {
     readonly method: string;
@@ -596,30 +704,122 @@ describe("up", () => {
     readonly authorization: string | null;
     readonly body: unknown;
   }[] = [];
-  let answer = () => Response.json({ success: true, errors: [] });
+  let refuse: (method: string, url: string) => boolean = () => false;
+  let groups: { id: string; name: string; scopes: string[] }[] = [];
+  const registered: BuildTokenRecord = {
+    build_token_uuid: TOKEN,
+    build_token_name: tokenName,
+    cloudflare_token_id: "token-0",
+  };
+  let records: BuildTokenRecord[] = [];
+  let tokens: ApiToken[] = [];
   let env: Record<string, string> = {};
+  let printed: string[] = [];
+  const result = (value: unknown) =>
+    Response.json({ success: true, errors: [], result: value });
+  const page = (items: readonly unknown[], params: URLSearchParams) => {
+    const size = Number(params.get("per_page") ?? "20");
+    const start = (Number(params.get("page") ?? "1") - 1) * size;
+    return result(items.slice(start, start + size));
+  };
+  const cloudflare = (method: string, url: URL, body: unknown) => {
+    const route = `${method} ${url.pathname.replace("/client/v4", "")}`;
+    const [, id = ""] = /\/tokens\/(?<id>[^/]+)$/u.exec(route) ?? [];
+    switch (route) {
+      case "GET /user/tokens/permission_groups": {
+        return result(groups);
+      }
+      case "GET /user": {
+        return result({ id: "user-1" });
+      }
+      case "GET /user/tokens": {
+        return page(tokens, url.searchParams);
+      }
+      case "GET /accounts/account-1/builds/tokens": {
+        return page(records, url.searchParams);
+      }
+      case "POST /user/tokens": {
+        const minted = {
+          ...(body as Omit<ApiToken, "id">),
+          id: "token-minted",
+        };
+        tokens.push(minted);
+        return result({ ...minted, value: MINTED });
+      }
+      case "POST /accounts/account-1/builds/tokens": {
+        records.push({
+          ...(body as BuildTokenRecord),
+          build_token_uuid: TOKEN,
+        });
+        return result({ build_token_uuid: TOKEN });
+      }
+      case `PUT /user/tokens/${id}`: {
+        tokens = tokens.map((token) =>
+          token.id === id ? { ...(body as ApiToken), id } : token,
+        );
+        return result({ id });
+      }
+      case `DELETE /user/tokens/${id}`: {
+        tokens = tokens.filter((token) => token.id !== id);
+        return result({ id });
+      }
+      case `DELETE /accounts/account-1/builds/tokens/${id}`: {
+        records = records.filter((record) => record.build_token_uuid !== id);
+        return result(null);
+      }
+      case "PATCH /accounts/account-1/builds/workers/tag-old": {
+        return result(null);
+      }
+      default: {
+        return Response.json(
+          { success: false, errors: [{ code: 7003, message: route }] },
+          { status: 404 },
+        );
+      }
+    }
+  };
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
+    const text = await request.text();
+    const body: unknown = text === "" ? undefined : JSON.parse(text);
     requests.push({
       method: request.method,
       url: request.url,
       authorization: request.headers.get("authorization"),
-      body: await request.json(),
+      body,
     });
-    return answer();
+    if (refuse(request.method, request.url))
+      return Response.json(
+        {
+          success: false,
+          errors: [
+            {
+              code: 9109,
+              message: "Unauthorized to access requested resource",
+            },
+          ],
+        },
+        { status: 403 },
+      );
+    return cloudflare(request.method, new URL(request.url), body);
   };
-  const stageEnv = (source: string) => {
-    fs.writeFileSync(path.join(root, "stacks/stage-env.ts"), source);
-  };
-  const run = () =>
+  const writes = () => requests.filter(({ method }) => method !== "GET");
+  const provide = (effect: ReturnType<typeof up>) =>
     Effect.runPromiseExit(
-      up("staging", { dryRun: false, confirmed: false }).pipe(
+      effect.pipe(
         Effect.provide(FetchHttpClient.layer),
         Effect.provideService(FetchHttpClient.Fetch, fetch),
         Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
         Effect.provide(NodeServices.layer),
+        Effect.provideService(Console.Console, {
+          ...console,
+          log: (line: string) => printed.push(line),
+          error: (line: string) => printed.push(line),
+        }),
       ),
     );
+  const run = (dryRun = false) =>
+    provide(up("staging", { dryRun, confirmed: false }));
   const FIELDS = `import * as Schema from ${JSON.stringify(schemaModule)};
 export default Schema.Struct({
   API_KEY: Schema.NonEmptyString,
@@ -627,10 +827,26 @@ export default Schema.Struct({
   CONTROL_TOKEN: Schema.optional(Schema.Redacted(Schema.String)),
 });
 `;
+  const stageEnv = (source: string) => {
+    fs.writeFileSync(path.join(root, "stacks/stage-env.ts"), source);
+  };
 
   beforeEach(() => {
     requests = [];
-    answer = () => Response.json({ success: true, errors: [] });
+    printed = [];
+    refuse = () => false;
+    groups = grants.flatMap(({ scope, names }) =>
+      names.flatMap((group) => [
+        {
+          id: `decoy/${group}`,
+          name: group,
+          scopes: ["com.cloudflare.edge.r2.bucket"],
+        },
+        { id: groupId(scope, group), name: group, scopes: [scope] },
+      ]),
+    );
+    records = [registered];
+    tokens = [{ id: "token-0", name: tokenName, policies: wantedOutOfOrder }];
     env = {
       CLOUDFLARE_API_TOKEN: "api-token",
       CLOUDFLARE_ACCOUNT_ID: "account-1",
@@ -645,12 +861,6 @@ export default Schema.Struct({
     vi.spyOn(process, "cwd").mockReturnValue(root);
     fs.writeFileSync(fake("scripts.json"), website("staging", "tag-old"));
     fs.writeFileSync(
-      fake("tokens.json"),
-      JSON.stringify([
-        { build_token_uuid: TOKEN, build_token_name: SHARED_BUILD_TOKEN },
-      ]),
-    );
-    fs.writeFileSync(
       fake("config.json"),
       JSON.stringify(
         configFor(canonicalBuild("staging", TOKEN, []), {
@@ -663,6 +873,7 @@ export default Schema.Struct({
         }),
       ),
     );
+    stageEnv(FIELDS);
   });
 
   afterEach(() => {
@@ -671,13 +882,12 @@ export default Schema.Struct({
   });
 
   it("sets the file's variables on the build configuration through the API, deletes the ones it lacks, and builds", async () => {
-    stageEnv(FIELDS);
     const result = await run();
     expect(failureOf(result)).toBe("");
-    expect(requests).toStrictEqual([
+    expect(writes()).toStrictEqual([
       {
         method: "PATCH",
-        url: "https://api.cloudflare.com/client/v4/accounts/account-1/builds/workers/tag-old",
+        url: `${API}/accounts/account-1/builds/workers/tag-old`,
         authorization: "Bearer api-token",
         body: {
           production_settings: {
@@ -693,19 +903,210 @@ export default Schema.Struct({
     expect(read("build.args")).toBe("builds create tag-old --branch main\n");
   });
 
-  it("names Cloudflare's error, never a value, and builds nothing when the API refuses the variables", async () => {
-    stageEnv(FIELDS);
-    answer = () =>
-      Response.json(
-        {
-          success: false,
-          errors: [{ code: 10_000, message: "Authentication error" }],
-        },
-        { status: 403 },
-      );
+  it("creates the build token rigging <app> with rigging's permissions, deleting a stray one of its name, and a rerun keeps it", async () => {
+    records = [];
+    tokens = [
+      { id: "token-stray", name: tokenName, policies: [] },
+      { id: "token-other", name: "someone else's", policies: [] },
+    ];
+    const first = await run();
+    expect(failureOf(first)).toBe("");
+    const [deleted, minted, register] = writes();
+    expect(deleted).toMatchObject({
+      method: "DELETE",
+      url: `${API}/user/tokens/token-stray`,
+    });
+    expect(minted).toMatchObject({ method: "POST", url: `${API}/user/tokens` });
+    expect(minted?.body).toMatchObject({ name: tokenName });
+    const policies = (minted?.body as { policies?: unknown } | undefined)
+      ?.policies;
+    expect(policies).toHaveLength(3);
+    expect(policies).toContainEqual({
+      effect: "allow",
+      resources: { "com.cloudflare.api.account.zone.*": "*" },
+      permission_groups: [
+        { id: "com.cloudflare.api.account.zone/Workers Routes Write" },
+        { id: "com.cloudflare.api.account.zone/SSL and Certificates Write" },
+      ],
+    });
+    expect(policies).toContainEqual(
+      expect.objectContaining({
+        resources: { "com.cloudflare.api.user.user-1": "*" },
+      }),
+    );
+    expect(policies).toContainEqual(
+      expect.objectContaining({
+        resources: { "com.cloudflare.api.account.account-1": "*" },
+        permission_groups: expect.arrayContaining([
+          { id: "com.cloudflare.api.account/D1 Write" },
+          { id: "com.cloudflare.api.account/Workers Scripts Write" },
+        ]) as unknown,
+      }),
+    );
+    expect(JSON.stringify(policies)).not.toContain("decoy/");
+    expect(register).toStrictEqual({
+      method: "POST",
+      url: `${API}/accounts/account-1/builds/tokens`,
+      authorization: "Bearer api-token",
+      body: {
+        build_token_name: tokenName,
+        build_token_secret: MINTED,
+        cloudflare_token_id: "token-minted",
+      },
+    });
+    expect(tokens.map(({ id }) => id)).toStrictEqual([
+      "token-other",
+      "token-minted",
+    ]);
+    expect(printed).toContain(`stage: did create the build token ${tokenName}`);
+    expect(printed.join("\n")).not.toContain(MINTED);
+    requests = [];
+    expect(failureOf(await run())).toBe("");
+    expect(writes().map(({ method, url }) => `${method} ${url}`)).toStrictEqual(
+      [`PATCH ${API}/accounts/account-1/builds/workers/tag-old`],
+    );
+  });
+
+  it("replaces a Builds record whose API token is gone", async () => {
+    records = [{ ...registered, build_token_uuid: "uuid-dead" }];
+    tokens = [];
+    expect(failureOf(await run())).toBe("");
+    expect(
+      writes()
+        .slice(0, 3)
+        .map(({ method, url }) => `${method} ${url}`),
+    ).toStrictEqual([
+      `DELETE ${API}/accounts/account-1/builds/tokens/uuid-dead`,
+      `POST ${API}/user/tokens`,
+      `POST ${API}/accounts/account-1/builds/tokens`,
+    ]);
+  });
+
+  it("updates the token's permissions in place, keeping its Builds record", async () => {
+    tokens = [
+      { id: "token-0", name: tokenName, policies: wantedOutOfOrder.slice(1) },
+    ];
+    expect(failureOf(await run())).toBe("");
+    const [updated] = writes();
+    expect(updated).toMatchObject({
+      method: "PUT",
+      url: `${API}/user/tokens/token-0`,
+      body: { name: tokenName },
+    });
+    expect(
+      (updated?.body as { policies?: unknown } | undefined)?.policies,
+    ).toHaveLength(3);
+    expect(
+      records.map(({ build_token_uuid }) => build_token_uuid),
+    ).toStrictEqual([TOKEN]);
+    expect(printed).toContain(
+      `stage: did update the build token ${tokenName}'s permissions`,
+    );
+  });
+
+  it("finds the token past the first page of the user's API tokens", async () => {
+    tokens = [
+      ...Array.from({ length: 60 }, (_, index) => ({
+        id: `other-${String(index)}`,
+        name: `other ${String(index)}`,
+        policies: [],
+      })),
+      ...tokens,
+    ];
+    expect(failureOf(await run())).toBe("");
+    expect(writes().map(({ method }) => method)).toStrictEqual(["PATCH"]);
+  });
+
+  it("names the build token, never a secret, and deploys nothing when Cloudflare refuses to create it", async () => {
+    records = [];
+    tokens = [];
+    fs.writeFileSync(fake("scripts.json"), "[]");
+    refuse = (method, url) => method === "POST" && url === `${API}/user/tokens`;
     const message = failureOf(await run());
     expect(message).toContain(
-      "the Cloudflare API answered 403 [10000] Authentication error",
+      `cannot create the build token ${tokenName}: the Cloudflare API answered 403 [9109] Unauthorized to access requested resource`,
+    );
+    expect(message).not.toContain("api-token");
+    expect(records).toStrictEqual([]);
+    expect(read("alchemy.args")).toBe("");
+    expect(read("build.args")).toBe("");
+  });
+
+  it("names a permission Cloudflare does not offer in its scope before any write or deploy", async () => {
+    groups = groups.filter(
+      ({ id }) => id !== groupId("com.cloudflare.api.account", "D1 Write"),
+    );
+    fs.writeFileSync(fake("scripts.json"), "[]");
+    fs.writeFileSync(fake("status"), "");
+    fs.writeFileSync(fake("head"), "abc123\n");
+    fs.writeFileSync(fake("origin"), "abc123\n");
+    expect(failureOf(await run())).toContain(
+      `the build token ${tokenName} needs permissions Cloudflare does not offer: D1 Write (com.cloudflare.api.account)`,
+    );
+    expect(writes()).toStrictEqual([]);
+    expect(read("alchemy.args")).toBe("");
+  });
+
+  it("refuses two Builds records named for the app, naming both", async () => {
+    records = [registered, { ...registered, build_token_uuid: "uuid-2" }];
+    expect(failureOf(await run())).toContain(
+      `Workers Builds holds 2 build tokens named ${tokenName} (${TOKEN}, uuid-2)`,
+    );
+    expect(writes()).toStrictEqual([]);
+  });
+
+  it("prints the token's creation and the configuration's new token on a dry run, and writes nothing", async () => {
+    records = [];
+    tokens = [];
+    expect(failureOf(await run(true))).toBe("");
+    const shown = printed.join("\n");
+    expect(shown).toContain(`  - create the build token ${tokenName}\n`);
+    expect(shown).toContain(
+      "  - update build_token_uuid on the staging build configuration\n",
+    );
+    expect(writes()).toStrictEqual([]);
+    expect(read("build.args")).toBe("");
+  });
+
+  it("prints nothing about a token that matches on a dry run", async () => {
+    expect(failureOf(await run(true))).toBe("");
+    expect(printed.join("\n")).not.toContain("build token");
+  });
+
+  it("check reports a missing token and a token whose permissions differ, writing nothing", async () => {
+    fs.writeFileSync(
+      fake("builds.json"),
+      JSON.stringify([
+        {
+          build_uuid: "b1",
+          status: "stopped",
+          build_outcome: "success",
+          build_trigger_metadata: { commit_hash: "c1" },
+        },
+      ]),
+    );
+    const checked = () => provide(check("staging"));
+    tokens = [
+      { id: "token-0", name: tokenName, policies: wantedOutOfOrder.slice(1) },
+    ];
+    expect(failureOf(await checked())).toContain(
+      `the build token ${tokenName}'s permissions differ from rigging's`,
+    );
+    records = [];
+    tokens = [];
+    const missing = failureOf(await checked());
+    expect(missing).toContain(`the build token ${tokenName} does not exist`);
+    expect(missing).toContain(
+      "it needs to update build_token_uuid on the staging build configuration",
+    );
+    expect(writes()).toStrictEqual([]);
+  });
+
+  it("names Cloudflare's error, never a value, and builds nothing when the API refuses the variables", async () => {
+    refuse = (method) => method === "PATCH";
+    const message = failureOf(await run());
+    expect(message).toContain(
+      "the Cloudflare API answered 403 [9109] Unauthorized to access requested resource",
     );
     expect(message).not.toContain(SECRET);
     expect(message).not.toContain("api-token");
@@ -713,7 +1114,6 @@ export default Schema.Struct({
   });
 
   it("names a missing CLOUDFLARE_ACCOUNT_ID before any request", async () => {
-    stageEnv(FIELDS);
     env = { CLOUDFLARE_API_TOKEN: "api-token" };
     expect(failureOf(await run())).toContain(
       "CLOUDFLARE_ACCOUNT_ID is not set",
@@ -729,7 +1129,6 @@ export default Schema.Struct({
         rigging: { buildPathExcludes: ["main.journal", "years/*"] },
       }),
     );
-    stageEnv(FIELDS);
     // The fake keeps serving the old configuration, so up reports it still drifts after the update.
     expect(failureOf(await run())).toContain("update path_excludes");
     expect(JSON.parse(read("settings.json"))).toMatchObject({

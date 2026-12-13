@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Function from "effect/Function";
+import * as HashSet from "effect/HashSet";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -68,13 +69,6 @@ class StageError extends Schema.TaggedError<StageError>()("StageError", {
   message: Schema.String,
 }) {}
 
-/**
- * The account's one build token, chosen by name because its uuid is not ours to fix. Builds
- * deploys with its permissions, so it must cover everything a deploy touches (Workers, D1,
- * routes and custom domains).
- */
-export const SHARED_BUILD_TOKEN = "Workers Builds - 2026-05-31 17:29";
-
 export const STAGE_ENV_MODULE = "stacks/stage-env.ts";
 
 const websiteOf = (stage: Deployed) =>
@@ -109,7 +103,7 @@ export type BuildConfig = typeof BuildConfig.Type;
 /** Builds drops the paths `pathExcludes` matches before it matches includes, and builds a push of no files, 3000+ files or 20+ commits regardless. */
 export const canonicalBuild = (
   stage: Deployed,
-  buildTokenUuid: string,
+  buildTokenUuid: string | null,
   pathExcludes: readonly string[],
 ) => ({
   branch: branchOf(stage),
@@ -170,6 +164,70 @@ const describeStep = (stage: Deployed) =>
     Delete: ({ repoName }) =>
       `delete the ${stage} build configuration, which builds ${repoName}`,
   });
+
+const Policies = Schema.Array(
+  Schema.Struct({
+    effect: Schema.String,
+    resources: Schema.Record(Schema.String, Schema.Unknown),
+    permission_groups: Schema.Array(Schema.Struct({ id: Schema.String })),
+  }),
+);
+export type Policies = typeof Policies.Type;
+
+export interface ObservedBuildToken {
+  readonly record: Option.Option<{
+    readonly uuid: string;
+    readonly tokenId: string;
+  }>;
+  readonly apiTokens: readonly {
+    readonly id: string;
+    readonly policies: Policies;
+  }[];
+}
+
+export type BuildTokenStep =
+  | { readonly _tag: "Keep"; readonly uuid: string }
+  | { readonly _tag: "Update"; readonly uuid: string; readonly tokenId: string }
+  | {
+      readonly _tag: "Create";
+      readonly deadRecord: Option.Option<string>;
+      readonly strayTokens: readonly string[];
+    };
+
+const grantsOf = (policies: Policies) =>
+  HashSet.fromIterable(
+    policies.flatMap(({ effect, resources, permission_groups }) =>
+      Record.toEntries(resources).flatMap(([resource, scope]) =>
+        permission_groups.map(
+          ({ id }) => `${effect} ${resource} ${JSON.stringify(scope)} ${id}`,
+        ),
+      ),
+    ),
+  );
+
+export const buildTokenPlan = (
+  observed: ObservedBuildToken,
+  wanted: Policies,
+): BuildTokenStep =>
+  Option.match(
+    Option.flatMap(observed.record, (record) =>
+      Option.map(
+        Array.findFirst(observed.apiTokens, ({ id }) => id === record.tokenId),
+        ({ policies }) => ({ record, policies }),
+      ),
+    ),
+    {
+      onNone: () => ({
+        _tag: "Create",
+        deadRecord: Option.map(observed.record, ({ uuid }) => uuid),
+        strayTokens: observed.apiTokens.map(({ id }) => id),
+      }),
+      onSome: ({ record, policies }) =>
+        Equal.equals(grantsOf(policies), grantsOf(wanted))
+          ? { _tag: "Keep", uuid: record.uuid }
+          : { _tag: "Update", uuid: record.uuid, tokenId: record.tokenId },
+    },
+  );
 
 export type StageVariable = Extract<StageFieldEnv, { readonly _tag: "Set" }>;
 
@@ -310,32 +368,6 @@ const findTag = Effect.fn("DeployedStage.findTag")(function* (name: string) {
   );
 });
 
-const sharedBuildToken = Effect.fn("DeployedStage.sharedBuildToken")(
-  function* () {
-    const tokens = yield* cf(["builds", "tokens", "list"]).pipe(
-      Effect.flatMap(
-        decodeJson(
-          Schema.Array(
-            Schema.Struct({
-              build_token_uuid: Schema.String,
-              build_token_name: Schema.String,
-            }),
-          ),
-          "cf builds tokens list",
-        ),
-      ),
-    );
-    const token = tokens.find(
-      (candidate) => candidate.build_token_name === SHARED_BUILD_TOKEN,
-    );
-    if (token === undefined)
-      return yield* new StageError({
-        message: `no build token named "${SHARED_BUILD_TOKEN}"; the owner makes it in the dashboard`,
-      });
-    return token.build_token_uuid;
-  },
-);
-
 /** `cf` exits 1 with error 12040, a 404, when Builds has no configuration for the Worker. */
 export const readBuildConfig = Effect.fn("DeployedStage.readBuildConfig")(
   function* (tag: string) {
@@ -397,10 +429,11 @@ const githubIds = (repo: { readonly owner: string; readonly name: string }) =>
 const readPlan = Effect.fn("DeployedStage.readPlan")(function* (
   stage: Deployed,
   tag: Option.Option<string>,
+  buildToken: Option.Option<string>,
 ) {
   const canonical = canonicalBuild(
     stage,
-    yield* sharedBuildToken(),
+    Option.getOrNull(buildToken),
     app().buildPathExcludes,
   );
   const repo = yield* githubRepo();
@@ -418,8 +451,13 @@ const readPlan = Effect.fn("DeployedStage.readPlan")(function* (
 const ensureBuild = Effect.fn("DeployedStage.ensureBuild")(function* (
   stage: Deployed,
   tag: string,
+  buildToken: string,
 ) {
-  const { canonical, repo, steps } = yield* readPlan(stage, Option.some(tag));
+  const { canonical, repo, steps } = yield* readPlan(
+    stage,
+    Option.some(tag),
+    Option.some(buildToken),
+  );
   const apply = Match.typeTags<BuildStep>()({
     Create: Effect.fnUntraced(function* () {
       const ids = yield* githubIds(repo);
@@ -478,7 +516,11 @@ const ensureBuild = Effect.fn("DeployedStage.ensureBuild")(function* (
       ),
     { discard: true },
   );
-  const after = yield* readPlan(stage, Option.some(tag));
+  const after = yield* readPlan(
+    stage,
+    Option.some(tag),
+    Option.some(buildToken),
+  );
   if (after.steps.length > 0 || Option.isNone(after.config))
     return yield* new StageError({
       message: `the ${stage} build configuration is still not canonical: it needs to ${after.steps.map(describeStep(stage)).join("; ")}`,
@@ -487,6 +529,7 @@ const ensureBuild = Effect.fn("DeployedStage.ensureBuild")(function* (
 });
 
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+const CLOUDFLARE_USER_API = `${CLOUDFLARE_API}/user`;
 
 const CloudflareFailure = Schema.Struct({
   errors: Schema.Array(
@@ -504,13 +547,15 @@ const cloudflareEnv = <A>(config: Config.Config<A>, name: string) =>
     ),
   );
 
+const accountId = cloudflareEnv(
+  Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID"),
+  "CLOUDFLARE_ACCOUNT_ID",
+);
+
 const isSuccess = (status: number) => status >= 200 && status < 300;
 
-/**
- * Sends `request`, built for the account, with the user API token, and fails naming `what` unless
- * the API answers a status `accepts` takes. Builds and Workers custom domains take only a user
- * API token.
- */
+const isGone = (status: number) => isSuccess(status) || status === 404;
+
 const cloudflareApi = Effect.fn("DeployedStage.cloudflareApi")(function* (
   what: string,
   request: (account: string) => HttpClientRequest.HttpClientRequest,
@@ -520,10 +565,7 @@ const cloudflareApi = Effect.fn("DeployedStage.cloudflareApi")(function* (
     Config.Redacted("CLOUDFLARE_API_TOKEN"),
     "CLOUDFLARE_API_TOKEN",
   );
-  const account = yield* cloudflareEnv(
-    Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID"),
-    "CLOUDFLARE_ACCOUNT_ID",
-  );
+  const account = yield* accountId;
   const response = yield* HttpClient.execute(
     request(`${CLOUDFLARE_API}/accounts/${account}`).pipe(
       HttpClientRequest.bearerToken(token),
@@ -549,6 +591,279 @@ const cloudflareApi = Effect.fn("DeployedStage.cloudflareApi")(function* (
     message: `cannot ${what}: the Cloudflare API answered ${String(response.status)}${errors.length > 0 ? ` ${errors.join("; ")}` : ""}`,
   });
 });
+
+const cloudflareResult = <
+  S extends Schema.Top & { readonly DecodingServices: never },
+>(
+  what: string,
+  schema: S,
+  request: (account: string) => HttpClientRequest.HttpClientRequest,
+) =>
+  cloudflareApi(what, request).pipe(
+    Effect.flatMap((response) =>
+      HttpClientResponse.schemaBodyJson(
+        Schema.Struct({ result: Schema.Unknown }),
+      )(response).pipe(
+        Effect.flatMap(({ result }) =>
+          Schema.decodeUnknownEffect(schema)(result),
+        ),
+        Effect.mapError(
+          () =>
+            new StageError({
+              message: `cannot ${what}: the Cloudflare API's answer does not decode`,
+            }),
+        ),
+      ),
+    ),
+  );
+
+const PER_PAGE = 50;
+
+const cloudflareList = Effect.fnUntraced(function* <
+  S extends Schema.Top & { readonly DecodingServices: never },
+>(what: string, item: S, url: (account: string) => string) {
+  const items: S["Type"][] = [];
+  for (let page = 1; ; page += 1) {
+    const result = yield* cloudflareResult(
+      what,
+      Schema.Array(item),
+      (account) =>
+        HttpClientRequest.get(url(account)).pipe(
+          HttpClientRequest.setUrlParams({
+            page: String(page),
+            per_page: String(PER_PAGE),
+          }),
+        ),
+    );
+    items.push(...result);
+    if (result.length < PER_PAGE) return items;
+  }
+});
+
+export const buildTokenGrants = (account: string, user: string) =>
+  [
+    {
+      scope: "com.cloudflare.api.account",
+      resource: `com.cloudflare.api.account.${account}`,
+      names: [
+        "AI Search Write",
+        "Connectivity Directory Read",
+        "Connectivity Directory Bind",
+        "Workers Containers Write",
+        "Secrets Store Write",
+        "Browser Run Write",
+        "AI Gateway Run",
+        "Pipelines Write",
+        "AI Gateway Write",
+        "AI Gateway Read",
+        "Workers AI Write",
+        "Queues Write",
+        "Vectorize Write",
+        "Hyperdrive Write",
+        "Cloudchamber Write",
+        "D1 Write",
+        "Workers R2 Storage Write",
+        "Access: Organizations, Identity Providers, and Groups Read",
+        "Workers KV Storage Write",
+        "Workers Scripts Write",
+        "Account Settings Read",
+        "Access: Apps and Policies Write",
+      ],
+    },
+    {
+      scope: "com.cloudflare.api.account.zone",
+      resource: "com.cloudflare.api.account.zone.*",
+      names: ["Workers Routes Write", "SSL and Certificates Write"],
+    },
+    {
+      scope: "com.cloudflare.api.user",
+      resource: `com.cloudflare.api.user.${user}`,
+      names: ["Memberships Read", "User Details Read"],
+    },
+  ] as const;
+
+const buildTokenName = () => `rigging ${app().name}`;
+
+const wantedPolicies = Effect.fn("DeployedStage.wantedPolicies")(function* (
+  name: string,
+) {
+  const account = yield* accountId;
+  const groups = yield* cloudflareResult(
+    `read the permission groups of the build token ${name}`,
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        scopes: Schema.Array(Schema.String),
+      }),
+    ),
+    () =>
+      HttpClientRequest.get(`${CLOUDFLARE_USER_API}/tokens/permission_groups`),
+  );
+  const user = yield* cloudflareResult(
+    `read the user who owns the build token ${name}`,
+    Schema.Struct({ id: Schema.String }),
+    () => HttpClientRequest.get(CLOUDFLARE_USER_API),
+  );
+  const grants = buildTokenGrants(account, user.id);
+  const groupOf = (scope: string, group: string) =>
+    Array.findFirst(
+      groups,
+      (candidate) =>
+        candidate.name === group && candidate.scopes.includes(scope),
+    );
+  const missing = grants.flatMap(({ scope, names }) =>
+    names
+      .filter((group) => Option.isNone(groupOf(scope, group)))
+      .map((group) => `${group} (${scope})`),
+  );
+  if (missing.length > 0)
+    return yield* new StageError({
+      message: `the build token ${name} needs permissions Cloudflare does not offer: ${missing.join(", ")}`,
+    });
+  return grants.map(({ scope, resource, names }): Policies[number] => ({
+    effect: "allow",
+    resources: { [resource]: "*" },
+    permission_groups: Array.getSomes(
+      names.map((group) => groupOf(scope, group)),
+    ).map(({ id }) => ({ id })),
+  }));
+});
+
+const observeBuildToken = Effect.fn("DeployedStage.observeBuildToken")(
+  function* (name: string) {
+    const records = (yield* cloudflareList(
+      `read the build token ${name}`,
+      Schema.Struct({
+        build_token_uuid: Schema.String,
+        build_token_name: Schema.String,
+        cloudflare_token_id: Schema.String,
+      }),
+      (account) => `${account}/builds/tokens`,
+    )).filter(({ build_token_name }) => build_token_name === name);
+    if (records.length > 1)
+      return yield* new StageError({
+        message: `Workers Builds holds ${String(records.length)} build tokens named ${name} (${records.map(({ build_token_uuid }) => build_token_uuid).join(", ")}); rigging owns one, so delete the others`,
+      });
+    const apiTokens = (yield* cloudflareList(
+      `read the API token of the build token ${name}`,
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        policies: Policies,
+      }),
+      () => `${CLOUDFLARE_USER_API}/tokens`,
+    )).filter((token) => token.name === name);
+    return {
+      record: Option.map(
+        Array.head(records),
+        ({ build_token_uuid, cloudflare_token_id }) => ({
+          uuid: build_token_uuid,
+          tokenId: cloudflare_token_id,
+        }),
+      ),
+      apiTokens,
+    } satisfies ObservedBuildToken;
+  },
+);
+
+const readBuildToken = Effect.fn("DeployedStage.readBuildToken")(function* () {
+  const name = buildTokenName();
+  const wanted = yield* wantedPolicies(name);
+  return {
+    name,
+    wanted,
+    step: buildTokenPlan(yield* observeBuildToken(name), wanted),
+  };
+});
+
+const buildTokenOf = (step: BuildTokenStep) =>
+  step._tag === "Create" ? Option.none<string>() : Option.some(step.uuid);
+
+type BuildTokenWrite = Exclude<BuildTokenStep, { readonly _tag: "Keep" }>;
+
+const describeTokenWrite = (name: string) =>
+  Match.typeTags<BuildTokenWrite, string>()({
+    Update: () => `update the build token ${name}'s permissions`,
+    Create: () => `create the build token ${name}`,
+  });
+
+const tokenProblem = (name: string) =>
+  Match.typeTags<BuildTokenWrite, string>()({
+    Update: () => `the build token ${name}'s permissions differ from rigging's`,
+    Create: () => `the build token ${name} does not exist`,
+  });
+
+const ensureBuildToken = Effect.fn("DeployedStage.ensureBuildToken")(
+  function* () {
+    const { name, wanted, step } = yield* readBuildToken();
+    if (step._tag === "Keep") return step.uuid;
+    const withPolicies = HttpClientRequest.bodyJsonUnsafe({
+      name,
+      policies: wanted,
+    });
+    const apply = Match.typeTags<BuildTokenWrite>()({
+      Update: ({ tokenId }) =>
+        cloudflareApi(`update the build token ${name}'s permissions`, () =>
+          HttpClientRequest.put(
+            `${CLOUDFLARE_USER_API}/tokens/${tokenId}`,
+          ).pipe(withPolicies),
+        ),
+      Create: Effect.fnUntraced(function* ({ deadRecord, strayTokens }) {
+        if (Option.isSome(deadRecord))
+          yield* cloudflareApi(
+            `delete the dead Builds record of the build token ${name}`,
+            (api) =>
+              HttpClientRequest.delete(
+                `${api}/builds/tokens/${deadRecord.value}`,
+              ),
+            isGone,
+          );
+        yield* Effect.forEach(
+          strayTokens,
+          (id) =>
+            cloudflareApi(
+              `delete the stray API token ${id} of the build token ${name}`,
+              () =>
+                HttpClientRequest.delete(`${CLOUDFLARE_USER_API}/tokens/${id}`),
+              isGone,
+            ),
+          { discard: true },
+        );
+        const minted = yield* cloudflareResult(
+          `create the build token ${name}`,
+          Schema.Struct({
+            id: Schema.String,
+            value: Schema.RedactedFromValue(Schema.String),
+          }),
+          () =>
+            HttpClientRequest.post(`${CLOUDFLARE_USER_API}/tokens`).pipe(
+              withPolicies,
+            ),
+        );
+        yield* cloudflareApi(
+          `register the build token ${name} with Workers Builds`,
+          (api) =>
+            HttpClientRequest.post(`${api}/builds/tokens`).pipe(
+              HttpClientRequest.bodyJsonUnsafe({
+                build_token_name: name,
+                build_token_secret: Redacted.value(minted.value),
+                cloudflare_token_id: minted.id,
+              }),
+            ),
+        );
+      }),
+    });
+    yield* apply(step);
+    yield* Console.error(`stage: did ${describeTokenWrite(name)(step)}`);
+    const after = buildTokenPlan(yield* observeBuildToken(name), wanted);
+    if (after._tag !== "Keep")
+      return yield* new StageError({
+        message: `the build token ${name} is still not as rigging makes it: it needs to ${describeTokenWrite(name)(after)}`,
+      });
+    return after.uuid;
+  },
+);
 
 /**
  * Writes the variables through the API, not `cf`: `cf` takes `--body` only as an argument, which
@@ -588,7 +903,7 @@ const deleteBuildConfig = (tag: string) =>
   cloudflareApi(
     `delete the build configuration on tag ${tag}`,
     (api) => HttpClientRequest.delete(`${api}/builds/workers/${tag}`),
-    (status) => isSuccess(status) || status === 404,
+    isGone,
   );
 
 const requireBranchCheckout = Effect.fn("DeployedStage.requireBranchCheckout")(
@@ -748,8 +1063,13 @@ export const up = Effect.fn("DeployedStage.up")(function* (
         "up production writes production's configuration only with --confirm production",
     });
   if (options.dryRun) {
+    const token = yield* readBuildToken();
     const tag = yield* findTag(websiteOf(stage));
-    const { config, steps } = yield* readPlan(stage, tag);
+    const { config, steps } = yield* readPlan(
+      stage,
+      tag,
+      buildTokenOf(token.step),
+    );
     const existing = Option.match(config, {
       onNone: () => ({}),
       onSome: ({ production_settings }) =>
@@ -757,6 +1077,9 @@ export const up = Effect.fn("DeployedStage.up")(function* (
     });
     const stale = staleVariables(variables, existing);
     const writes = [
+      ...(token.step._tag === "Keep"
+        ? []
+        : [describeTokenWrite(token.name)(token.step)]),
       ...(Option.isNone(tag)
         ? [`first deploy of ${branchOf(stage)} from this checkout`]
         : []),
@@ -770,8 +1093,9 @@ export const up = Effect.fn("DeployedStage.up")(function* (
     );
     return;
   }
+  const buildToken = yield* ensureBuildToken();
   const tag = yield* ensureWebsite(stage, variables);
-  const config = yield* ensureBuild(stage, tag);
+  const config = yield* ensureBuild(stage, tag, buildToken);
   yield* syncVariables(
     tag,
     variables,
@@ -865,10 +1189,17 @@ export const check = Effect.fn("DeployedStage.check")(function* (
     );
     problems.push("the plan fails");
   }
+  const token = yield* readBuildToken();
+  if (token.step._tag !== "Keep")
+    problems.push(tokenProblem(token.name)(token.step));
   const tag = yield* findTag(websiteOf(stage));
   if (Option.isNone(tag)) problems.push(`${websiteOf(stage)} does not exist`);
   else {
-    const { config, steps } = yield* readPlan(stage, tag);
+    const { config, steps } = yield* readPlan(
+      stage,
+      tag,
+      buildTokenOf(token.step),
+    );
     problems.push(
       ...steps.map((step) => `it needs to ${describeStep(stage)(step)}`),
     );
@@ -981,28 +1312,13 @@ const listDurableObjectNamespaces = cf([
   ),
 );
 
-const listCustomDomains = cloudflareApi(
+const listCustomDomains = cloudflareResult(
   "read the Workers custom domains",
-  (api) => HttpClientRequest.get(`${api}/workers/domains`),
-).pipe(
-  Effect.flatMap((response) =>
-    HttpClientResponse.schemaBodyJson(
-      Schema.Struct({
-        result: Schema.Array(
-          Schema.Struct({ hostname: Schema.String, service: Schema.String }),
-        ),
-      }),
-    )(response).pipe(
-      Effect.mapError(
-        () =>
-          new StageError({
-            message: "unexpected answer from the Workers custom domains API",
-          }),
-      ),
-    ),
+  Schema.Array(
+    Schema.Struct({ hostname: Schema.String, service: Schema.String }),
   ),
-  Effect.map(({ result }): readonly CustomDomain[] => result),
-);
+  (api) => HttpClientRequest.get(`${api}/workers/domains`),
+).pipe(Effect.map((result): readonly CustomDomain[] => result));
 
 /** `cf` exits 1 with error 7404, a 404, when the account has no such database. */
 const databaseExists = (id: string) =>
@@ -1157,17 +1473,21 @@ const upCommand = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Make the stage match .env.<stage>: the Website (a first deploy from this checkout, clean and at the stage's branch on origin, when it has none), its canonical build configuration, the configuration's variables, and a build of the stage's branch.",
+    "Make the stage match .env.<stage>: the app's build token, rigging <app>, which it creates or updates, the Website (a first deploy from this checkout, clean and at the stage's branch on origin, when it has none), its canonical build configuration, the configuration's variables, and a build of the stage's branch.",
   ),
 );
 
 const checkCommand = Command.make(
   "check",
   { stage: stageArgument },
-  ({ stage }) => check(stage).pipe(Effect.mapError(toUserError)),
+  ({ stage }) =>
+    check(stage).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.mapError(toUserError),
+    ),
 ).pipe(
   Command.withDescription(
-    "Read only: whether the plan succeeds and replaces the Website, the build configuration is canonical, its variables match .env.<stage> by name, and the latest build succeeded or is still running.",
+    "Read only: whether the plan succeeds and replaces the Website, the app's build token exists with rigging's permissions, the build configuration is canonical, its variables match .env.<stage> by name, and the latest build succeeded or is still running.",
   ),
 );
 
