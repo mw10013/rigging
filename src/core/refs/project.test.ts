@@ -222,3 +222,144 @@ layer(Path.layer)("Project.locate", (it) => {
       }),
     );
 });
+
+const WANT: Project.Want = { repository: "Effect-TS/effect", version: "4.1.4" };
+
+const snapshotOf = (repository: string, version: string) => ({
+  repository,
+  version,
+  commit: "0".repeat(40),
+  fetchedAt: "2026-01-01T00:00:00.000Z",
+});
+
+const CURRENT = snapshotOf("Effect-TS/effect", "4.1.4");
+const OTHER_REPOSITORY = snapshotOf("someone/effect", "4.1.4");
+const STALE = snapshotOf("Effect-TS/effect", "4.1.3");
+const STALE_OTHER_REPOSITORY = snapshotOf("someone/effect", "4.1.3");
+
+const pins = (...versions: string[]): Project.OtherPin[] =>
+  versions.map((version, index) => ({
+    directory: `/work/other-${String(index)}`,
+    version,
+  }));
+
+const reuse = (snapshot: typeof CURRENT): Project.Plan => ({
+  _tag: "Reuse",
+  snapshot,
+});
+const download = (replacing?: typeof CURRENT): Project.Plan => ({
+  _tag: "Download",
+  replacing: Option.fromUndefinedOr(replacing),
+});
+const UNMANAGED: Project.Plan = {
+  _tag: "Refuse",
+  reason: { _tag: "Unmanaged" },
+};
+const pinnedElsewhere = (directory: string, version: string): Project.Plan => ({
+  _tag: "Refuse",
+  reason: { _tag: "PinnedElsewhere", directory, version },
+});
+
+describe("Project.decide", () => {
+  const others = {
+    "no other worktree": pins(),
+    "another worktree pins the snapshot's version": pins("4.1.3"),
+    "another worktree pins an unrelated version": pins("4.0.0"),
+    "another worktree pins the wanted version": pins("4.1.4"),
+  };
+  const table: readonly (readonly [
+    string,
+    Project.Found,
+    Readonly<Record<keyof typeof others, Project.Plan>>,
+  ])[] = [
+    [
+      "nothing at refs/<name>",
+      { _tag: "Missing" },
+      {
+        "no other worktree": download(),
+        "another worktree pins the snapshot's version": download(),
+        "another worktree pins an unrelated version": download(),
+        "another worktree pins the wanted version": download(),
+      },
+    ],
+    [
+      "a folder without .ref.json",
+      { _tag: "Unmanaged" },
+      {
+        "no other worktree": UNMANAGED,
+        "another worktree pins the snapshot's version": UNMANAGED,
+        "another worktree pins an unrelated version": UNMANAGED,
+        "another worktree pins the wanted version": UNMANAGED,
+      },
+    ],
+    [
+      "a snapshot of the wanted repository and version",
+      { _tag: "Snapshot", snapshot: CURRENT },
+      {
+        "no other worktree": reuse(CURRENT),
+        "another worktree pins the snapshot's version": reuse(CURRENT),
+        "another worktree pins an unrelated version": reuse(CURRENT),
+        "another worktree pins the wanted version": reuse(CURRENT),
+      },
+    ],
+    [
+      "a snapshot of another repository at the wanted version",
+      { _tag: "Snapshot", snapshot: OTHER_REPOSITORY },
+      {
+        "no other worktree": download(OTHER_REPOSITORY),
+        "another worktree pins the snapshot's version":
+          download(OTHER_REPOSITORY),
+        "another worktree pins an unrelated version":
+          download(OTHER_REPOSITORY),
+        "another worktree pins the wanted version": download(OTHER_REPOSITORY),
+      },
+    ],
+    [
+      "a snapshot of another version",
+      { _tag: "Snapshot", snapshot: STALE },
+      {
+        "no other worktree": download(STALE),
+        "another worktree pins the snapshot's version": pinnedElsewhere(
+          "/work/other-0",
+          "4.1.3",
+        ),
+        "another worktree pins an unrelated version": download(STALE),
+        "another worktree pins the wanted version": download(STALE),
+      },
+    ],
+    [
+      "a snapshot of another repository and version",
+      { _tag: "Snapshot", snapshot: STALE_OTHER_REPOSITORY },
+      {
+        "no other worktree": download(STALE_OTHER_REPOSITORY),
+        "another worktree pins the snapshot's version": pinnedElsewhere(
+          "/work/other-0",
+          "4.1.3",
+        ),
+        "another worktree pins an unrelated version": download(
+          STALE_OTHER_REPOSITORY,
+        ),
+        "another worktree pins the wanted version": download(
+          STALE_OTHER_REPOSITORY,
+        ),
+      },
+    ],
+  ];
+  for (const [foundName, found, expected] of table)
+    for (const [othersName, other] of Object.entries(others))
+      it(`${foundName}, ${othersName}`, () => {
+        expect(Project.decide(found, WANT, other)).toStrictEqual(
+          expected[othersName as keyof typeof others],
+        );
+      });
+
+  it("names the first other worktree, in worktree list order, that pins the snapshot", () => {
+    expect(
+      Project.decide(
+        { _tag: "Snapshot", snapshot: STALE },
+        WANT,
+        pins("4.0.0", "4.1.3", "4.1.3"),
+      ),
+    ).toStrictEqual(pinnedElsewhere("/work/other-1", "4.1.3"));
+  });
+});

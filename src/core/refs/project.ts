@@ -405,32 +405,65 @@ export const status = Effect.fn("Project.status")(function* (
   return describe(reference, yield* inspect(project.refs, reference), project);
 });
 
-const requireSnapshotUnused = Effect.fn("Project.requireSnapshotUnused")(
-  function* (root: string, snapshot: string, reference: Reference) {
-    const output = yield* Process.run(root, "git", [
-      "worktree",
-      "list",
-      "--porcelain",
-      "-z",
-    ]);
-    yield* Effect.forEach(
-      output
-        .split("\0")
-        .filter((line) => line.startsWith("worktree "))
-        .map((line) => line.slice("worktree ".length))
-        .filter((directory) => directory !== root),
-      (directory) =>
-        Effect.gen(function* () {
-          const pin = yield* version(directory, reference).pipe(Effect.option);
-          if (Option.isSome(pin) && pin.value === snapshot)
-            return yield* new RefError({
-              message: `${directory} pins ${reference} ${snapshot}; refusing to replace the shared snapshot it uses`,
-            });
-        }),
-      { discard: true },
-    );
-  },
-);
+export interface OtherPin {
+  readonly directory: string;
+  readonly version: string;
+}
+
+export type Plan =
+  | { readonly _tag: "Reuse"; readonly snapshot: Snapshot }
+  | { readonly _tag: "Download"; readonly replacing: Option.Option<Snapshot> }
+  | {
+      readonly _tag: "Refuse";
+      readonly reason:
+        | { readonly _tag: "Unmanaged" }
+        | ({ readonly _tag: "PinnedElsewhere" } & OtherPin);
+    };
+
+export const decide = (
+  found: Found,
+  want: Want,
+  others: readonly OtherPin[],
+): Plan =>
+  Match.valueTags(found, {
+    Missing: (): Plan => ({ _tag: "Download", replacing: Option.none() }),
+    Unmanaged: (): Plan => ({ _tag: "Refuse", reason: { _tag: "Unmanaged" } }),
+    Snapshot: ({ snapshot }): Plan => {
+      if (matches(snapshot, want)) return { _tag: "Reuse", snapshot };
+      const pinned =
+        snapshot.version === want.version
+          ? undefined
+          : others.find((other) => other.version === snapshot.version);
+      return pinned === undefined
+        ? { _tag: "Download", replacing: Option.some(snapshot) }
+        : { _tag: "Refuse", reason: { _tag: "PinnedElsewhere", ...pinned } };
+    },
+  });
+
+const otherPins = Effect.fn("Project.otherPins")(function* (
+  root: string,
+  reference: Reference,
+) {
+  const output = yield* Process.run(root, "git", [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z",
+  ]);
+  const pins = yield* Effect.forEach(
+    output
+      .split("\0")
+      .filter((line) => line.startsWith("worktree "))
+      .map((line) => line.slice("worktree ".length))
+      .filter((directory) => directory !== root),
+    (directory) =>
+      version(directory, reference).pipe(
+        Effect.map((version) => ({ directory, version })),
+        Effect.option,
+      ),
+  );
+  return pins.flatMap(Option.toArray);
+});
 
 const syncReference = Effect.fn("Project.syncReference")(function* (
   project: Project,
@@ -438,22 +471,36 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(project.refs, { recursive: true });
-  const destination = path.join(project.refs, project.reference);
   const found = yield* inspect(project.refs, project.reference);
-  if (found._tag === "Snapshot") {
-    if (matches(found.snapshot, project))
-      return describe(project.reference, found, project);
-  } else if (found._tag === "Unmanaged") {
-    return yield* new RefError({
-      message: `${destination} is unmanaged; refusing to replace it`,
-    });
-  }
-  if (found._tag === "Snapshot" && found.snapshot.version !== project.version)
-    yield* requireSnapshotUnused(
-      project.root,
-      found.snapshot.version,
-      project.reference,
-    );
+  const others =
+    found._tag === "Snapshot" && found.snapshot.version !== project.version
+      ? yield* otherPins(project.root, project.reference)
+      : [];
+  return yield* Match.valueTags(decide(found, project, others), {
+    Reuse: () => Effect.succeed(describe(project.reference, found, project)),
+    Refuse: ({ reason }) =>
+      Effect.fail(
+        new RefError({
+          message: Match.valueTags(reason, {
+            Unmanaged: () =>
+              `${path.join(project.refs, project.reference)} is unmanaged; refusing to replace it`,
+            PinnedElsewhere: ({ directory, version }) =>
+              `${directory} pins ${project.reference} ${version}; refusing to replace the shared snapshot it uses`,
+          }),
+        }),
+      ),
+    Download: () =>
+      download(project).pipe(
+        Effect.andThen(inspect(project.refs, project.reference)),
+        Effect.map((found) => describe(project.reference, found, project)),
+      ),
+  });
+});
+
+const download = Effect.fn("Project.download")(function* (project: Project) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const destination = path.join(project.refs, project.reference);
   const tag = tagRef(project.reference, project.version);
   const commit = yield* Process.run(project.root, "git", [
     "ls-remote",
@@ -521,11 +568,6 @@ const syncReference = Effect.fn("Project.syncReference")(function* (
         }),
       );
     }),
-  );
-  return describe(
-    project.reference,
-    yield* inspect(project.refs, project.reference),
-    project,
   );
 });
 
