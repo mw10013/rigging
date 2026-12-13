@@ -1,0 +1,2414 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`refs project matrix > bare-linked / effect current / status project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "layout/main/refs/",
+    "layout/main/refs/effect/",
+    "layout/main/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect current / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "layout/main/refs/",
+    "layout/main/refs/effect/",
+    "layout/main/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect missing / status project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect missing / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect other-repository / status project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "layout/main/refs/",
+    "layout/main/refs/effect/",
+    "layout/main/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect other-repository / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "layout/main/refs/",
+    "layout/main/refs/effect/",
+    "layout/main/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect stale / status project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "layout/main/refs/",
+    "layout/main/refs/effect/",
+    "layout/main/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect stale / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "layout/main/refs/",
+    "layout/main/refs/effect/",
+    "layout/main/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect unmanaged / status project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "layout/main/refs/",
+    "layout/main/refs/effect/",
+    "layout/main/refs/effect/notes.md: "mine\\n"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > bare-linked / effect unmanaged / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/layout/main",
+  "stderr": "
+ERROR
+  <tmp>/layout/main belongs to a bare repository, which has no main checkout to hold refs/
+",
+  "stdout": "",
+  "tree": [
+    "layout/",
+    "layout/.bare/info/exclude: """,
+    "layout/main/",
+    "layout/main/.git: "gitdir: <tmp>/layout/.bare/worktrees/main\\n"",
+    "layout/main/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "layout/main/refs/",
+    "layout/main/refs/effect/",
+    "layout/main/refs/effect/notes.md: "mine\\n"",
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect current / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect current / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/.gitignore: "/refs\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "linked/refs -> <tmp>/app/refs",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect missing / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect missing / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/.gitignore: "/refs\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "linked/refs -> <tmp>/app/refs",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect other-repository / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect other-repository / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/.gitignore: "/refs\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "linked/refs -> <tmp>/app/refs",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect stale / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect stale / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/.gitignore: "/refs\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "linked/refs -> <tmp>/app/refs",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect unmanaged / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "",
+  "stdout": "effect: present, unmanaged (no .ref.json; sync refuses to replace it); want 4.1.4
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/notes.md: "mine\\n"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > linked / effect unmanaged / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/linked",
+  "stderr": "
+ERROR
+  <tmp>/app/refs/effect is unmanaged; refusing to replace it
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/notes.md: "mine\\n"",
+    "linked/",
+    "linked/.git: "gitdir: <tmp>/app/.git/worktrees/linked\\n"",
+    "linked/.gitignore: "/refs\\n"",
+    "linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "linked/refs -> <tmp>/app/refs",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / other worktree pins ^4.0.0 / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"^4.0.0\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / other worktree pins ^4.0.0 / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"^4.0.0\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / other worktree pins 4.1.3 / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.3\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / other worktree pins 4.1.3 / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.3\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / other worktree pins 4.1.4 / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / other worktree pins 4.1.4 / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / other worktree pins none / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / other worktree pins none / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current, xstate current / status project 1`] = `
+{
+  "code": 0,
+  "command": "refs status project",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+xstate: ok; have 5.20.0, want 5.20.0; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "app/refs/xstate/",
+    "app/refs/xstate/.ref.json: "{\\"repository\\":\\"statelyai/xstate\\",\\"version\\":\\"5.20.0\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current, xstate current / sync project 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+xstate: ok; have 5.20.0, want 5.20.0; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "app/refs/xstate/",
+    "app/refs/xstate/.ref.json: "{\\"repository\\":\\"statelyai/xstate\\",\\"version\\":\\"5.20.0\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current, xstate missing / status project 1`] = `
+{
+  "code": 0,
+  "command": "refs status project",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+xstate: missing; want 5.20.0
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current, xstate missing / sync project 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project",
+  "cwd": "<tmp>/app",
+  "stderr": "fatal: '/nonexistent/statelyai/xstate.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/statelyai/xstate.git refs/tags/xstate@5.20.0 refs/tags/xstate@5.20.0^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current, xstate range-pin / status project 1`] = `
+{
+  "code": 0,
+  "command": "refs status project",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+xstate: <tmp>/app/package.json: xstate must have an exact version pin
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"^5.0.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "app/refs/xstate/",
+    "app/refs/xstate/.ref.json: "{\\"repository\\":\\"statelyai/xstate\\",\\"version\\":\\"5.20.0\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect current, xstate range-pin / sync project 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project",
+  "cwd": "<tmp>/app",
+  "stderr": "
+ERROR
+  <tmp>/app/package.json: xstate must have an exact version pin
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"^5.0.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "app/refs/xstate/",
+    "app/refs/xstate/.ref.json: "{\\"repository\\":\\"statelyai/xstate\\",\\"version\\":\\"5.20.0\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect missing / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect missing / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect other-repository / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect other-repository / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / other worktree pins ^4.0.0 / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"^4.0.0\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / other worktree pins ^4.0.0 / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"^4.0.0\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / other worktree pins 4.1.3 / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.3\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / other worktree pins 4.1.3 / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "
+ERROR
+  <tmp>/other pins effect 4.1.3; refusing to replace the shared snapshot it uses
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.3\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / other worktree pins 4.1.4 / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / other worktree pins 4.1.4 / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "other/",
+    "other/.git: "gitdir: <tmp>/app/.git/worktrees/other\\n"",
+    "other/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / other worktree pins none / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / other worktree pins none / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale, xstate unmanaged / status project 1`] = `
+{
+  "code": 0,
+  "command": "refs status project",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+xstate: present, unmanaged (no .ref.json; sync refuses to replace it); want 5.20.0
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "app/refs/xstate/",
+    "app/refs/xstate/notes.md: "mine\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect stale, xstate unmanaged / sync project 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project",
+  "cwd": "<tmp>/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "app/refs/xstate/",
+    "app/refs/xstate/notes.md: "mine\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect unmanaged / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: present, unmanaged (no .ref.json; sync refuses to replace it); want 4.1.4
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/notes.md: "mine\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect unmanaged / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/app",
+  "stderr": "
+ERROR
+  <tmp>/app/refs/effect is unmanaged; refusing to replace it
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/notes.md: "mine\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect unmanaged, xstate current / status project 1`] = `
+{
+  "code": 0,
+  "command": "refs status project",
+  "cwd": "<tmp>/app",
+  "stderr": "",
+  "stdout": "effect: present, unmanaged (no .ref.json; sync refuses to replace it); want 4.1.4
+xstate: ok; have 5.20.0, want 5.20.0; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/notes.md: "mine\\n"",
+    "app/refs/xstate/",
+    "app/refs/xstate/.ref.json: "{\\"repository\\":\\"statelyai/xstate\\",\\"version\\":\\"5.20.0\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > main / effect unmanaged, xstate current / sync project 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project",
+  "cwd": "<tmp>/app",
+  "stderr": "
+ERROR
+  <tmp>/app/refs/effect is unmanaged; refusing to replace it
+",
+  "stdout": "",
+  "tree": [
+    "app/",
+    "app/.git/info/exclude: """,
+    "app/.gitignore: "/refs\\n"",
+    "app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "app/refs/",
+    "app/refs/effect/",
+    "app/refs/effect/notes.md: "mine\\n"",
+    "app/refs/xstate/",
+    "app/refs/xstate/.ref.json: "{\\"repository\\":\\"statelyai/xstate\\",\\"version\\":\\"5.20.0\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect current / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect current / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/.gitignore: "/refs\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect missing / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect missing / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/.gitignore: "/refs\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect other-repository / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect other-repository / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/.gitignore: "/refs\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect stale / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect stale / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/.gitignore: "/refs\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect unmanaged / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "",
+  "stdout": "effect: present, unmanaged (no .ref.json; sync refuses to replace it); want 4.1.4
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/notes.md: "mine\\n"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate / effect unmanaged / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate",
+  "stderr": "
+ERROR
+  <tmp>/separate/refs/effect is unmanaged; refusing to replace it
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/.gitignore: "/refs\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/notes.md: "mine\\n"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect current / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect current / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/.gitignore: "/refs\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate-linked/refs -> <tmp>/separate.git/refs",
+    "separate.git/info/exclude: "/refs\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect missing / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect missing / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/.gitignore: "/refs\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate-linked/refs -> <tmp>/separate.git/refs",
+    "separate.git/info/exclude: "/refs\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect other-repository / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect other-repository / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/.gitignore: "/refs\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate-linked/refs -> <tmp>/separate.git/refs",
+    "separate.git/info/exclude: "/refs\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect stale / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect stale / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/.gitignore: "/refs\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate-linked/refs -> <tmp>/separate.git/refs",
+    "separate.git/info/exclude: "/refs\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect unmanaged / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/notes.md: "mine\\n"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate.git/info/exclude: """,
+  ],
+}
+`;
+
+exports[`refs project matrix > separate-linked / effect unmanaged / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/separate-linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "separate/",
+    "separate/.git: "gitdir: <tmp>/separate.git\\n"",
+    "separate/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate/refs/",
+    "separate/refs/effect/",
+    "separate/refs/effect/notes.md: "mine\\n"",
+    "separate-linked/",
+    "separate-linked/.git: "gitdir: <tmp>/separate.git/worktrees/separate-linked\\n"",
+    "separate-linked/.gitignore: "/refs\\n"",
+    "separate-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "separate-linked/refs -> <tmp>/separate.git/refs",
+    "separate.git/info/exclude: "/refs\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect current / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect current / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/.gitignore: "/refs\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect missing / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect missing / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/.gitignore: "/refs\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect other-repository / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect other-repository / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/.gitignore: "/refs\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect stale / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect stale / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/.gitignore: "/refs\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect unmanaged / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "",
+  "stdout": "effect: present, unmanaged (no .ref.json; sync refuses to replace it); want 4.1.4
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/notes.md: "mine\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule / effect unmanaged / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/super/app",
+  "stderr": "
+ERROR
+  <tmp>/super/app/refs/effect is unmanaged; refusing to replace it
+",
+  "stdout": "",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/.gitignore: "/refs\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/notes.md: "mine\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect current / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect current / sync project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "",
+  "stdout": "effect: ok; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/.gitignore: "/refs\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/refs -> <tmp>/super/app/refs",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: "/refs\\n"",
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect missing / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "",
+  "stdout": "effect: missing; want 4.1.4
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect missing / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/.gitignore: "/refs\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/refs -> <tmp>/super/app/refs",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: "/refs\\n"",
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect other-repository / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.4, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect other-repository / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/.gitignore: "/refs\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/refs -> <tmp>/super/app/refs",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: "/refs\\n"",
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"someone/effect\\",\\"version\\":\\"4.1.4\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect stale / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "",
+  "stdout": "effect: stale; have 4.1.3, want 4.1.4; commit 0000000000000000000000000000000000000000
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect stale / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "fatal: '/nonexistent/Effect-TS/effect.git' does not appear to be a git repository
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+
+ERROR
+  git ls-remote https://github.com/Effect-TS/effect.git refs/tags/effect@4.1.4 refs/tags/effect@4.1.4^{} failed (exit 128)
+",
+  "stdout": "",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/.gitignore: "/refs\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/refs -> <tmp>/super/app/refs",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: "/refs\\n"",
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/.ref.json: "{\\"repository\\":\\"Effect-TS/effect\\",\\"version\\":\\"4.1.3\\",\\"commit\\":\\"0000000000000000000000000000000000000000\\",\\"fetchedAt\\":\\"2026-01-01T00:00:00.000Z\\"}"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect unmanaged / status project effect 1`] = `
+{
+  "code": 0,
+  "command": "refs status project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "",
+  "stdout": "effect: present, unmanaged (no .ref.json; sync refuses to replace it); want 4.1.4
+",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: """,
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/notes.md: "mine\\n"",
+  ],
+}
+`;
+
+exports[`refs project matrix > submodule-linked / effect unmanaged / sync project effect 1`] = `
+{
+  "code": 1,
+  "command": "refs sync project effect",
+  "cwd": "<tmp>/submodule-linked",
+  "stderr": "
+ERROR
+  <tmp>/super/app/refs/effect is unmanaged; refusing to replace it
+",
+  "stdout": "",
+  "tree": [
+    "source/",
+    "source/.git/info/exclude: """,
+    "source/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/",
+    "submodule-linked/.git: "gitdir: <tmp>/super/.git/modules/app/worktrees/submodule-linked\\n"",
+    "submodule-linked/.gitignore: "/refs\\n"",
+    "submodule-linked/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "submodule-linked/refs -> <tmp>/super/app/refs",
+    "super/",
+    "super/.git/info/exclude: """,
+    "super/.git/modules/app/info/exclude: "/refs\\n"",
+    "super/.gitmodules: "[submodule \\"app\\"]\\n\\tpath = app\\n\\turl = <tmp>/source\\n"",
+    "super/app/",
+    "super/app/.git: "gitdir: ../.git/modules/app\\n"",
+    "super/app/package.json: "{\\"name\\":\\"app\\",\\"dependencies\\":{\\"effect\\":\\"4.1.4\\",\\"xstate\\":\\"5.20.0\\"}}"",
+    "super/app/refs/",
+    "super/app/refs/effect/",
+    "super/app/refs/effect/notes.md: "mine\\n"",
+  ],
+}
+`;
