@@ -53,10 +53,10 @@ To try a model change without touching the repo copy, copy the `.tla` and `.cfg`
 | `project.ts` `download`: `Lock.staging`, curl and tar, `.ref.json`, `inspect` again, rename out, rename in, scope close                    | `PMakesStaging`, `PFetches`, `PFetchFails`, `PMarks`, `PRechecks`, `PSwapsOut`, `PSwapsIn`, `PCleansUp`                | reading                 |
 | `global.ts` `replace`: `classify`, `Lock.staging`, `fill`, `.ref.json`, `classify` again, rename out, rename in, scope close               | `GClassifies`, `GMakesStaging`, `GFetches`, `GFetchFails`, `GMarks`, `GRechecks`, `GSwapsOut`, `GSwapsIn`, `GCleansUp` | reading                 |
 
-**Sync commit: `76d00801d71f4f299a314a4ef0a4f60dd331f87c`.** At that commit the model was confirmed to describe the code above. To see what changed since then:
+**Sync commit: `4e60ea3e1f5ba45a6f830064bc8c01905814efb8`.** At that commit the model was confirmed to describe the code above. To see what changed since then:
 
 ```sh
-git diff 76d00801d71f4f299a314a4ef0a4f60dd331f87c -- src/core/refs/lock.ts src/core/refs/project.ts src/core/refs/global.ts
+git diff 4e60ea3e1f5ba45a6f830064bc8c01905814efb8 -- src/core/refs/lock.ts src/core/refs/project.ts src/core/refs/global.ts
 ```
 
 `check.sh` runs that diff as its last step, and it exits 2 when the diff is not empty. For every row marked "reading", open the changed code and the model action beside it, and check that the action still does what the code does, in the same order, with the same split into steps. In particular:
