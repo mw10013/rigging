@@ -401,6 +401,7 @@ export const names = [
   "chrome-devtools",
   "t3code",
   "cursor-plugins",
+  "executor",
   "reaper-docs",
   "hledger",
   "vite-plus",
@@ -455,6 +456,8 @@ const syncs: Record<
   t3code: t3Sync,
   "cursor-plugins": (root: string) =>
     branchSync(root, "cursor-plugins", "cursor/plugins", "main"),
+  executor: (root: string) =>
+    branchSync(root, "executor", "UsefulSoftwareCo/executor", "v2"),
   "reaper-docs": reaperDocsSync,
   hledger: hledgerSync,
   "vite-plus": (root: string) => toolchainSync(root, "vite-plus"),

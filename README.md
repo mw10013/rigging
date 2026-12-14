@@ -120,7 +120,7 @@ checkout made with `git init --separate-git-dir`, since Git does not record wher
 is. Run `sync` in the main checkout instead.
 
 Global references are shared by every project: `cloudflare-docs`, `cloudflare-cli`,
-`chrome-devtools`, `t3code`, `cursor-plugins`, `reaper-docs`, `hledger`, `vite-plus`, `vite` and
+`chrome-devtools`, `t3code`, `cursor-plugins`, `executor`, `reaper-docs`, `hledger`, `vite-plus`, `vite` and
 `vitest`. They live in one directory, given with `--directory` or saved in
 `$XDG_CONFIG_HOME/rigging/refs.json` (default `~/.config/rigging/refs.json`):
 
