@@ -1,261 +1,160 @@
-import * as Cause from "effect/Cause";
 import * as Argument from "effect/cli/Argument";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 
-import * as Global from "./global.ts";
-import * as Project from "./project.ts";
+import * as Cache from "./cache.ts";
+import * as Context from "./context.ts";
+import type * as PnpmLock from "./pnpm-lock.ts";
+import * as Refs from "./refs.ts";
 
 const userError = Effect.mapError(
   (cause: { readonly message: string }) =>
     new CliError.UserError({ cause, userMessage: cause.message }),
 );
 
-const projectNames = Object.keys(Project.sources) as Project.Reference[];
+const fail = (message: string) =>
+  Effect.fail(new CliError.UserError({ cause: message, userMessage: message }));
 
-const projectInput = {
-  name: Argument.Literals("name", projectNames).pipe(
-    Argument.withDescription(
-      `One project reference: ${projectNames.join(", ")}. Omitted selects every supported dependency the project declares`,
-    ),
-    Argument.optional,
+const project = Flag.Directory("project", { mustExist: true }).pipe(
+  Flag.withAlias("p"),
+  Flag.withDescription(
+    "A folder in the project; its nearest pnpm-lock.yaml and workspace package decide versions. Defaults to the current directory",
   ),
-  project: Flag.Directory("project", { mustExist: true }).pipe(
-    Flag.withAlias("p"),
-    Flag.withDescription(
-      "A directory in the project's Git repository, whose root package.json holds the pins; defaults to the current directory",
-    ),
-    Flag.withDefault("."),
-  ),
-};
+  Flag.withDefault("."),
+);
 
-const globalInput = {
-  name: Argument.Literals("name", Global.names).pipe(
-    Argument.withDescription(
-      `One global reference: ${Global.names.join(", ")}`,
-    ),
-    Argument.optional,
-  ),
-  all: Flag.Boolean("all").pipe(
-    Flag.withDescription("Every global reference"),
-    Flag.withDefault(false),
-  ),
-  directory: Flag.String("directory").pipe(
-    Flag.withDescription(
-      "Global directory; overrides the directory saved in $XDG_CONFIG_HOME/rigging/refs.json",
-    ),
-    Flag.optional,
-  ),
-};
+const via = (dependents: readonly string[]) =>
+  dependents.length === 0 ? "" : ` (via ${dependents.join(", ")})`;
 
-const selected = (
-  verb: string,
-  name: Option.Option<Global.GlobalName>,
-  all: boolean,
-) =>
-  Option.isSome(name) === all
-    ? Effect.fail(
-        new CliError.ShowHelp({
-          commandPath: ["refs", verb, "global"],
-          errors: [
-            new CliError.ValidationError({
-              message: all
-                ? "Pass a reference name or --all, not both"
-                : "Pass a reference name or --all",
-            }),
-          ],
+const alsoInLock = (others: readonly PnpmLock.Install[]) =>
+  others.length === 0
+    ? Effect.void
+    : Console.error(
+        `also in lock: ${others
+          .map(({ version, dependents }) => `${version}${via(dependents)}`)
+          .join("; ")}`,
+      );
+
+const path = Command.make(
+  "path",
+  {
+    name: Argument.String("name").pipe(
+      Argument.withDescription(
+        "A package name from the project's lock, a global tool, or the part of a scoped name after the slash",
+      ),
+    ),
+    project,
+  },
+  Effect.fn("Refs.path")(function* ({ name, project }) {
+    const context = yield* Context.load(project).pipe(userError);
+    yield* Match.valueTags(Refs.resolve(context, name), {
+      Found: ({ ref, others }) =>
+        Effect.gen(function* () {
+          const cache = yield* Cache.root;
+          const located = yield* Cache.materialize(cache, ref).pipe(userError);
+          yield* alsoInLock(others);
+          yield* Console.log(located);
         }),
-      )
-    : Effect.succeed(
-        Option.match(name, {
-          onNone: () => Global.names,
-          onSome: (name) => [name],
-        }),
-      );
-
-const statusProject = Command.make(
-  "project",
-  projectInput,
-  Effect.fn("Refs.statusProject")(function* ({ name, project }) {
-    yield* Option.match(name, {
-      onNone: () => Project.statusAll(project),
-      onSome: (name) => Project.status(project, name),
-    }).pipe(Effect.flatMap(Console.log), userError);
-  }),
+      Ambiguous: ({ candidates }) =>
+        fail(
+          [
+            `${name} is ambiguous here:`,
+            ...candidates.map(
+              (candidate) =>
+                `  ${candidate.name} ${candidate.version}${via(candidate.dependents)}`,
+            ),
+          ].join("\n"),
+        ),
+      Missing: ({ available }) =>
+        fail(`no ref named ${name}; available: ${available.join(", ")}`),
+    });
+  }, Effect.provide(FetchHttpClient.layer)),
 ).pipe(
-  Command.withShortDescription("Compare project snapshots with their pins"),
+  Command.withShortDescription("Print the path of a ref's source"),
   Command.withDescription(
-    "Compare each snapshot in refs/ with the project's dependency pin: ok, stale or missing. Without a name, every supported dependency the project declares. Reads only: no network, no writes.",
+    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, else the lock's one version. A tool resolves from the global table or vp's global npm installs.",
   ),
   Command.withExamples([
     {
-      command: "vp exec rigging refs status project",
-      description: "Inspect every declared dependency's snapshot",
+      command: "vp exec rigging refs path effect",
+      description: "Print the folder of the Effect source the project uses",
     },
     {
-      command: "vp exec rigging refs status project effect",
-      description: "Inspect the Effect snapshot",
+      command: "vp exec rigging refs path platform-node",
+      description: "Resolve @effect/platform-node by its unscoped name",
+    },
+    {
+      command: "vp exec rigging refs path cloudflare-docs",
+      description: "Print the Cloudflare docs source, refreshed daily",
     },
   ]),
 );
 
-const statusGlobal = Command.make(
-  "global",
-  globalInput,
-  Effect.fn("Refs.statusGlobal")(function* ({ name, all, directory }) {
-    const selection = yield* selected("status", name, all);
-    const root = yield* Global.directory(directory).pipe(userError);
-    for (const reference of selection)
-      yield* Global.status(root, reference).pipe(
-        Effect.flatMap(Console.log),
-        userError,
-      );
-  }),
-).pipe(
-  Command.withShortDescription("Report which global references are present"),
-  Command.withDescription(
-    "Report whether each global reference is present in the global directory. Reads only: no network, no writes.",
-  ),
-  Command.withExamples([
-    {
-      command: "vp exec rigging refs status global --all",
-      description: "List every global reference as present or missing",
-    },
-  ]),
-);
+const origin = (ref: Refs.Ref) =>
+  Match.valueTags(ref, {
+    Lock: () => "lock",
+    NpmGlobal: () => "global npm",
+    Branch: () => "global",
+    Command: () => "global",
+  });
 
-const syncProject = Command.make(
-  "project",
-  projectInput,
-  Effect.fn("Refs.syncProject")(function* ({ name, project }) {
-    yield* Option.match(name, {
-      onNone: () => Project.syncAll(project),
-      onSome: (name) => Project.sync(project, name),
-    }).pipe(Effect.flatMap(Console.log), userError);
-  }),
-).pipe(
-  Command.withShortDescription("Download sources matching the project's pins"),
-  Command.withDescription(
-    "Add /refs to .gitignore, create refs/ (a symlink to the main checkout's in a linked worktree), and download each dependency's release source at its exact pin. Without a name, every supported dependency the project declares. A snapshot matching its pin is reused.",
-  ),
-  Command.withExamples([
-    {
-      command: "vp exec rigging refs sync project",
-      description: "Set up refs and sync every supported dependency",
-    },
-    {
-      command: "vp exec rigging refs sync project effect",
-      description:
-        "Download the pinned Effect release, or reuse a matching snapshot",
-    },
-    {
-      command: "vp exec rigging refs sync project -p /path/to/project alchemy",
-      description: "Download source matching another project's Alchemy pin",
-    },
-  ]),
-);
-
-const syncGlobal = Command.make(
-  "global",
-  globalInput,
-  Effect.fn("Refs.syncGlobal")(function* ({ name, all, directory }) {
-    const selection = yield* selected("sync", name, all);
-    const root = yield* Global.directory(directory).pipe(userError);
-    if (Option.isSome(name)) {
-      yield* Global.sync(root, name.value).pipe(
-        Effect.flatMap(Console.log),
-        userError,
-      );
-      return;
-    }
-    const failed: string[] = [];
-    const synced: string[] = [];
-    for (const reference of selection) {
-      const exit = yield* Effect.exit(Global.sync(root, reference));
-      if (Exit.isSuccess(exit)) {
-        synced.push(reference);
-        yield* Console.log(exit.value);
-      } else {
-        const failure = Cause.squash(exit.cause);
-        const message =
-          failure instanceof Error ? failure.message : String(failure);
-        failed.push(`${reference}: ${message}`);
-        yield* Console.error(`${reference}: failed: ${message}`);
-      }
-    }
-    yield* Console.log(
-      [
-        "",
-        `Synced ${String(synced.length)} of ${String(selection.length)}: ${synced.join(", ") || "none"}`,
-        ...(failed.length === 0
-          ? []
-          : [
-              `Failed ${String(failed.length)}:`,
-              ...failed.map((line) => `  ${line}`),
-            ]),
-      ].join("\n"),
+const list = Command.make(
+  "list",
+  { project },
+  Effect.fn("Refs.list")(function* ({ project }) {
+    const context = yield* Context.load(project).pipe(userError);
+    const cache = yield* Cache.root;
+    const rows = yield* Effect.forEach(Refs.all(context), (ref) =>
+      Effect.map(Cache.status(cache, ref), (status) => [
+        Refs.nameOf(ref),
+        status.version,
+        origin(ref),
+        Option.getOrElse(status.path, () => "not downloaded"),
+      ]),
+    ).pipe(userError);
+    const widths = [0, 1, 2].map((column) =>
+      Math.max(...rows.map((row) => row[column]?.length ?? 0)),
     );
-    if (failed.length > 0)
-      return yield* new CliError.UserError({
-        cause: failed,
-        userMessage: `${String(failed.length)} global reference(s) failed to sync`,
-      });
+    for (const row of rows)
+      yield* Console.log(
+        row
+          .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+          .join("  ")
+          .trimEnd(),
+      );
   }),
 ).pipe(
-  Command.withShortDescription("Download global references"),
+  Command.withShortDescription("List the project's refs and their cache state"),
   Command.withDescription(
-    "Download into the global directory, replacing the previous copy. Tool sources match the installed tool's version; docs and branch archives refresh. Only a copy rigging made, marked by .ref.json, is replaced; any other folder, symlink or file of that name is left alone. --all syncs every reference in turn, reports each outcome, and fails if any failed.",
+    "List the workspace package's direct dependencies and every global ref: name, version, origin (lock, global npm, global) and the cached path, or not downloaded. Reads the lock and the cache only; downloads nothing.",
   ),
   Command.withExamples([
     {
-      command: "vp exec rigging refs sync global cloudflare-docs",
-      description:
-        "Replace the Cloudflare docs with a fresh production snapshot",
-    },
-    {
-      command: "vp exec rigging refs sync global vite-plus",
-      description:
-        "Download source matching global Vite+; vite and vitest use its bundled versions",
-    },
-    {
-      command: "vp exec rigging refs sync global --all --directory ~/Projects",
-      description: "Sync every global reference into ~/Projects",
+      command: "vp exec rigging refs list",
+      description: "Show which refs the project has and which are cached",
     },
   ]),
-);
-
-const status = Command.make("status").pipe(
-  Command.withShortDescription("Inspect local reference sources; reads only"),
-  Command.withSubcommands([statusProject, statusGlobal]),
-);
-
-const sync = Command.make("sync").pipe(
-  Command.withShortDescription("Download reference sources"),
-  Command.withSubcommands([syncProject, syncGlobal]),
 );
 
 export const command = Command.make("refs").pipe(
   Command.withDescription(
-    "Reading copies of dependency and tool sources. project: the project's pinned dependencies, in its refs/ folder. global: sources every project shares, in the directory saved in $XDG_CONFIG_HOME/rigging/refs.json (default ~/.config/rigging/refs.json) or given with --directory.",
+    "Source code of the project's dependencies and shared tools, at the exact versions in use, kept in $XDG_CACHE_HOME/rigging/refs/v1 (default ~/.cache/rigging/refs/v1).",
   ),
-  Command.withSubcommands([status, sync]),
+  Command.withSubcommands([path, list]),
   Command.withExamples([
     {
-      command: "vp exec rigging refs sync project",
-      description: "Fetch source matching each of the project's pins",
+      command: "vp exec rigging refs path effect",
+      description: "Print the folder of the Effect source the project uses",
     },
     {
-      command: "vp exec rigging refs status project",
-      description: "Check the local snapshots without fetching",
-    },
-    {
-      command: "vp exec rigging refs sync global t3code",
-      description: "Fetch T3 Code source matching the installed t3",
+      command: "vp exec rigging refs list",
+      description: "List every ref and whether it is cached",
     },
   ]),
 );

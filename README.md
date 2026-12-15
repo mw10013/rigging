@@ -22,8 +22,8 @@ rigging local destroy <dev|e2e>               # Cloudflare: stop the server, des
 rigging stage up|check|wait <stage>           # Cloudflare: Workers Builds deploys
 rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stage down
 rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
-rigging refs status|sync project [name]       # reading copies of the project's pinned dependencies
-rigging refs status|sync global <name>|--all  # reading copies of shared tool sources and docs
+rigging refs path <name>                      # the source folder of a dependency or tool, at the version in use
+rigging refs list                             # every ref, its version and whether it is cached
 ```
 
 `rigging server` needs `ps` and `lsof` on `PATH` (macOS has both; on Linux, install `lsof`). Without one, `start` fails with `ToolMissingError` before it launches anything.
@@ -96,54 +96,58 @@ the stage's branch. `reset staging` runs the same steps, then `up`.
 
 ## `rigging refs`
 
-`rigging refs` keeps reading copies of source code and docs for agents and people to search. Run
-it as `vp exec rigging refs ...`. `status` reads only and touches no network. `sync` downloads.
+`rigging refs` gives agents and people the source of a project's dependencies and shared tools,
+at the exact version the project uses. Run it as `vp exec rigging refs ...` from any folder in the
+project, or pass `-p <dir>`.
 
 ```sh
-vp exec rigging refs sync project               # every supported dependency the project declares
-vp exec rigging refs status project effect      # one: astryx, effect, alchemy, distilled, stylex, xstate
-vp exec rigging refs sync global t3code         # one global reference
-vp exec rigging refs status global --all        # every global reference, present or missing
+vp exec rigging refs path effect            # prints the absolute path of the effect source
+vp exec rigging refs path platform-node     # @effect/platform-node, by the name after the slash
+vp exec rigging refs path cloudflare-docs   # a global ref
+vp exec rigging refs list                   # every ref: name, version, origin, path or not downloaded
 ```
 
-Project references follow the exact dependency pins in the repository root's `package.json`,
-`catalog:` pins included. `-p <dir>` points at another repository. `sync project` adds `/refs` to
-`.gitignore`, creates `refs/`, and downloads each release's source into `refs/<name>/`. It reuses a
-snapshot that matches its pin. It checks every pin before the first download and stops at the
-first dependency that fails. It never replaces a `refs/<name>` it did not create.
+`path` prints only the path on stdout and downloads the source first if the cache lacks it. It
+resolves a name in this order:
 
-Every worktree of a repository shares the main checkout's `refs/`. A linked worktree gets a `refs`
-symlink to it, and the repository's `.git/info/exclude` gets `/refs`, so the main checkout's copy
-stays untracked. `sync` refuses to replace a snapshot whose version another worktree still pins exactly. A worktree
-of a bare repository is refused, since no main checkout holds `refs/`. So is a linked worktree of a
-checkout made with `git init --separate-git-dir`, since Git does not record where that checkout
-is. Run `sync` in the main checkout instead.
+1. A package in the project's `pnpm-lock.yaml` (lockfile version 9), direct or transitive. The
+   lock is the nearest one at or above the folder, inside the Git checkout. The workspace package
+   is the nearest one at or above the folder that the lock lists as an importer. Its direct
+   dependency wins. An alias such as `vite: npm:@voidzero-dev/vite-plus-core@8.4.2000` resolves to
+   the real package. Otherwise the package must have one version in the lock. With several, `path`
+   lists each version and what depends on it, and fails. When other versions exist beside the
+   chosen one, `path` names them on stderr: `also in lock: 3.19.0 (via @effect/vitest)`.
+2. A global ref: a row in rigging's table, or a package installed with `vp install -g`.
+3. A scoped package whose name after the slash equals the input. With more than one, `path` lists
+   them and fails.
 
-Global references are shared by every project: `cloudflare-docs`, `cloudflare-cli`,
-`chrome-devtools`, `t3code`, `cursor-plugins`, `executor`, `hledger`, `vite-plus`, `vite` and
-`vitest`. They live in one directory, given with `--directory` or saved in
-`$XDG_CONFIG_HOME/rigging/refs.json` (default `~/.config/rigging/refs.json`):
+Otherwise `path` fails with `no ref named <name>` and lists the available names.
 
-```json
-{ "directory": "/Users/me/Projects" }
-```
+A package's source comes from GitHub. The `repository` field of its npm manifest names the
+repository and the package's folder in it. The commit is the first tag that exists of
+`<name>@<version>`, `v<version>` and `<version>`. Only GitHub repositories are supported.
 
-The saved path must be absolute. `--directory` overrides it. With neither, the command fails. A
-sync writes `.ref.json` into each copy it makes, and replaces only a folder that holds one. It
-leaves any other folder, symlink or file of that name alone and fails, so move it aside first.
-Copies made by the Tools `refs` command have no `.ref.json`; `status` reports them as
-`present, unmanaged`. `sync global --all` syncs each reference in turn, prints a summary, and
-fails if any failed.
+The global table holds these refs:
 
-One `sync` runs at a time in each `refs/` and in the global directory; a second one fails at once
-and names the first. This holds for every global name, so two global syncs of different
-references do not run together. A sync that was killed leaves nothing in the way: the next one
-removes its lock and its half-made copy. If the error names a process that is not a sync, remove
-the lock folder it names.
+| Name              | Repository                   | Version                        |
+| ----------------- | ---------------------------- | ------------------------------ |
+| `cloudflare-docs` | `cloudflare/cloudflare-docs` | branch `production`            |
+| `cursor-plugins`  | `cursor/plugins`             | branch `main`                  |
+| `executor`        | `UsefulSoftwareCo/executor`  | branch `v2`                    |
+| `t3code`          | `pingdotgg/t3code`           | the tag of `t3 --version`      |
+| `hledger`         | `simonmichael/hledger`       | the tag of `hledger --version` |
 
-`sync` needs `git`, `curl` and `tar`. A tool's source matches the version its own CLI reports, so
-`cloudflare-cli`, `chrome-devtools`, `t3code` and `hledger` need `cf`, `chrome-devtools`, `t3` and
-`hledger` on `PATH`. `vite-plus`, `vite` and `vitest` read the global `vp`.
+A branch ref is checked against GitHub at most once a day. A tool ref follows the version its
+command prints. When either moves to a new commit, the cache keeps the new copy and the one
+before it, and deletes older copies of that ref.
+
+The cache lives in `$XDG_CACHE_HOME/rigging/refs/v1` (default `~/.cache/rigging/refs/v1`) and
+every project shares it. Each copy is `<owner>/<repo>@<commit>/`, the full tree at that commit.
+Packages released together from one commit share one copy. A copy never changes once written, so
+`path` needs no network for a package version it has resolved before. `list` reads the lock and the
+cache and downloads nothing.
+
+`path` needs `git` and `tar`. A tool ref needs its tool on `PATH`.
 
 ## Testing
 
