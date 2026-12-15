@@ -87,7 +87,7 @@ const path = Command.make(
 ).pipe(
   Command.withShortDescription("Print the path of a ref's source"),
   Command.withDescription(
-    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, else the lock's one version. A tool resolves from the global table or vp's global npm installs. An alias, or a name found nowhere else, resolves to the version a direct dependency's bundledVersions names.",
+    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. A tool resolves from the global table or vp's global npm installs.",
   ),
   Command.withExamples([
     {

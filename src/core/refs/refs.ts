@@ -143,11 +143,20 @@ const bundledIn = (
   if (first === undefined) return Option.none();
   if (bundlers.every(({ version }) => version === first.version))
     return Option.some(
-      found({
-        _tag: "Bundled",
-        package: { name, version: first.version },
-        bundler: first.bundler,
-      }),
+      found(
+        {
+          _tag: "Bundled",
+          package: { name, version: first.version },
+          bundler: first.bundler,
+        },
+        Option.match(context.project, {
+          onNone: () => [],
+          onSome: (project) =>
+            (project.installs.get(name) ?? []).filter(
+              ({ version }) => version !== first.version,
+            ),
+        }),
+      ),
     );
   return Option.some({
     _tag: "Ambiguous",
@@ -162,6 +171,10 @@ const bundledIn = (
 
 const exact = (context: Context, name: string): Option.Option<Resolution> => {
   if (Option.isSome(context.project)) {
+    if (!context.project.value.direct.has(name)) {
+      const bundled = bundledIn(context, name);
+      if (Option.isSome(bundled)) return bundled;
+    }
     const choice = PnpmLock.choose(context.project.value, name);
     if (choice._tag === "Primary") {
       const ref = directRef(context, name, choice.package);
@@ -178,7 +191,7 @@ const exact = (context: Context, name: string): Option.Option<Resolution> => {
   if (Option.isSome(global)) return Option.some(found(global.value));
   const npm = context.npmGlobals.find((installed) => installed.name === name);
   return npm === undefined
-    ? bundledIn(context, name)
+    ? Option.none()
     : Option.some(found({ _tag: "NpmGlobal", package: npm }));
 };
 

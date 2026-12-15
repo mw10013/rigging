@@ -168,10 +168,11 @@ describe("resolve", () => {
     });
   });
 
-  it("prefers the lock over a version a direct dependency bundles", () => {
+  it("prefers a version a direct dependency bundles over a transitive install", () => {
     expect(Refs.resolve(bundling(CORE_BUNDLES), "rolldown")).toMatchObject({
       _tag: "Found",
-      ref: { _tag: "Lock", package: { name: "rolldown", version: "1.2.16" } },
+      ref: { _tag: "Bundled", package: { name: "rolldown", version: "1.4.0" } },
+      others: [{ version: "1.2.16", dependents: ["alchemy"] }],
     });
   });
 
