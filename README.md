@@ -114,11 +114,17 @@ resolves a name in this order:
    lock is the nearest one at or above the folder, inside the Git checkout. The workspace package
    is the nearest one at or above the folder that the lock lists as an importer. Its direct
    dependency wins. An alias such as `vite: npm:@voidzero-dev/vite-plus-core@8.4.2000` resolves to
-   the real package. Otherwise the package must have one version in the lock. With several, `path`
-   lists each version and what depends on it, and fails. When other versions exist beside the
-   chosen one, `path` names them on stderr: `also in lock: 3.19.0 (via @effect/vitest)`.
+   the version the real package's `bundledVersions` gives its name, `vite` 8.4.2, as an npm
+   package, and `path` notes `vite 8.4.2 bundled in @voidzero-dev/vite-plus-core@8.4.2000` on
+   stderr. Without that entry it resolves to the real package. A package that is not a direct
+   dependency must have one version in the lock. With several, `path` lists each version and what
+   depends on it, and fails. When other versions exist beside the chosen one, `path` names them
+   on stderr: `also in lock: 3.19.0 (via @effect/vitest)`.
 2. A global ref: a row in rigging's table, or a package installed with `vp install -g`.
-3. A scoped package whose name after the slash equals the input. With more than one, `path` lists
+3. A name in the `bundledVersions` of a direct dependency, such as `tsdown`, at that version. When
+   direct dependencies bundle different versions, `path` lists them and fails. The manifest comes
+   from the workspace package's `node_modules`, or from the npm registry when it is not installed.
+4. A scoped package whose name after the slash equals the input. With more than one, `path` lists
    them and fails.
 
 Otherwise `path` fails with `no ref named <name>` and lists the available names.

@@ -17,6 +17,9 @@ importers:
       effect:
         specifier: 4.2.1
         version: 4.2.1
+      vite:
+        specifier: npm:@x/core@1.0.0
+        version: '@x/core@1.0.0'
 
   packages/app:
     dependencies:
@@ -25,6 +28,9 @@ importers:
         version: 3.19.0
 
 packages:
+
+  '@x/core@1.0.0':
+    resolution: {integrity: sha512-x}
 
   effect@3.19.0:
     resolution: {integrity: sha512-a}
@@ -40,6 +46,8 @@ packages:
 
 snapshots:
 
+  '@x/core@1.0.0': {}
+
   effect@3.19.0:
     dependencies:
       pure-rand: 6.1.0
@@ -54,6 +62,21 @@ snapshots:
 `;
 
 let scratch: string;
+
+const install = (importer: string, declared: string, manifest: object) => {
+  const directory = path.join(
+    scratch,
+    "project",
+    importer,
+    "node_modules",
+    declared,
+  );
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(
+    path.join(directory, "package.json"),
+    JSON.stringify(manifest),
+  );
+};
 
 const rigging = (cwd: string, ...args: string[]) => {
   const result = spawnSync("vpx", [ENTRY, "refs", ...args], {
@@ -73,6 +96,13 @@ beforeEach(() => {
     recursive: true,
   });
   fs.writeFileSync(path.join(scratch, "project", "pnpm-lock.yaml"), LOCK);
+  install(".", "effect", { name: "effect", version: "4.2.1" });
+  install(".", "vite", {
+    name: "@x/core",
+    version: "1.0.0",
+    bundledVersions: { vite: "8.4.2", tsdown: "0.23.9" },
+  });
+  install("packages/app", "effect", { name: "effect", version: "3.19.0" });
 });
 
 afterEach(() => {
@@ -126,6 +156,18 @@ describe("rigging refs list", () => {
         /^effect\s+3\.19\.0\s+lock\s+not downloaded$/mu,
       );
       expect(fs.existsSync(path.join(scratch, "cache"))).toBe(false);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "lists an alias at the version its installed real package bundles",
+    () => {
+      const result = rigging(path.join(scratch, "project"), "list");
+      expect(result.code).toBe(0);
+      expect(result.stdout).toMatch(
+        /^vite\s+8\.4\.2\s+bundled in @x\/core@1\.0\.0\s+not downloaded$/mu,
+      );
     },
     TIMEOUT,
   );

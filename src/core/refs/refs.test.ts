@@ -28,7 +28,44 @@ const context: Refs.Context = {
     { name: "cf", version: "1.0.0" },
     { name: "@scope-b/tool", version: "2.0.0" },
   ],
+  bundles: new Map(),
 };
+
+const core = { name: "@voidzero-dev/vite-plus-core", version: "8.4.2000" };
+
+const bundling = (
+  bundles: Refs.Context["bundles"],
+  direct: readonly (readonly [
+    string,
+    { name: string; version: string },
+  ])[] = [],
+): Refs.Context => ({
+  project: Option.some({
+    direct: new Map([
+      ["vite", core],
+      ["vite-plus", { name: "vite-plus", version: "1.10.0" }],
+      ...direct,
+    ]),
+    installs: new Map([
+      [core.name, [{ version: core.version, dependents: ["."] }]],
+      ["vite-plus", [{ version: "1.10.0", dependents: ["."] }]],
+      ["rolldown", [{ version: "1.2.16", dependents: ["alchemy"] }]],
+    ]),
+  }),
+  npmGlobals: [],
+  bundles,
+});
+
+const CORE_BUNDLES = new Map([
+  [
+    "vite",
+    new Map([
+      ["vite", "8.4.2"],
+      ["rolldown", "1.4.0"],
+      ["tsdown", "0.23.9"],
+    ]),
+  ],
+]);
 
 describe("resolve", () => {
   it("prefers the project's lock over a global install of the same name", () => {
@@ -100,5 +137,101 @@ describe("resolve", () => {
         "vitest",
       ],
     });
+  });
+
+  it("resolves an alias to the version its real package bundles under that name", () => {
+    expect(Refs.resolve(bundling(CORE_BUNDLES), "vite")).toEqual({
+      _tag: "Found",
+      ref: {
+        _tag: "Bundled",
+        package: { name: "vite", version: "8.4.2" },
+        bundler: core,
+      },
+      others: [],
+    });
+  });
+
+  it("resolves an alias to its real package when it bundles nothing by that name", () => {
+    expect(Refs.resolve(bundling(new Map()), "vite")).toMatchObject({
+      _tag: "Found",
+      ref: { _tag: "Lock", name: "vite", package: core },
+    });
+  });
+
+  it("keeps a package that is not an alias on its own lock version", () => {
+    expect(Refs.resolve(bundling(CORE_BUNDLES), "vite-plus")).toMatchObject({
+      _tag: "Found",
+      ref: {
+        _tag: "Lock",
+        package: { name: "vite-plus", version: "1.10.0" },
+      },
+    });
+  });
+
+  it("prefers the lock over a version a direct dependency bundles", () => {
+    expect(Refs.resolve(bundling(CORE_BUNDLES), "rolldown")).toMatchObject({
+      _tag: "Found",
+      ref: { _tag: "Lock", package: { name: "rolldown", version: "1.2.16" } },
+    });
+  });
+
+  it("resolves a name only a direct dependency bundles", () => {
+    expect(Refs.resolve(bundling(CORE_BUNDLES), "tsdown")).toEqual({
+      _tag: "Found",
+      ref: {
+        _tag: "Bundled",
+        package: { name: "tsdown", version: "0.23.9" },
+        bundler: core,
+      },
+      others: [],
+    });
+  });
+
+  it("lists each bundler when direct dependencies bundle different versions", () => {
+    const other = { name: "other-core", version: "2.0.0" };
+    expect(
+      Refs.resolve(
+        bundling(
+          new Map([
+            ...CORE_BUNDLES,
+            ["other", new Map([["tsdown", "0.24.0"]])],
+          ]),
+          [["other", other]],
+        ),
+        "tsdown",
+      ),
+    ).toEqual({
+      _tag: "Ambiguous",
+      name: "tsdown",
+      candidates: [
+        {
+          name: "tsdown",
+          version: "0.23.9",
+          dependents: ["@voidzero-dev/vite-plus-core@8.4.2000"],
+        },
+        { name: "tsdown", version: "0.24.0", dependents: ["other-core@2.0.0"] },
+      ],
+    });
+  });
+});
+
+describe("all", () => {
+  it("lists an alias at the version its real package bundles", () => {
+    expect(
+      Refs.all(bundling(CORE_BUNDLES)).filter(
+        (ref) => ref._tag !== "Branch" && ref._tag !== "Command",
+      ),
+    ).toEqual([
+      {
+        _tag: "Bundled",
+        package: { name: "vite", version: "8.4.2" },
+        bundler: core,
+      },
+      {
+        _tag: "Lock",
+        name: "vite-plus",
+        package: { name: "vite-plus", version: "1.10.0" },
+      },
+    ]);
   });
 });

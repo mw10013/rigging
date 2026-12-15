@@ -41,6 +41,11 @@ const alsoInLock = (others: readonly PnpmLock.Install[]) =>
           .join("; ")}`,
       );
 
+const bundlerOf = ({
+  bundler,
+}: Extract<Refs.Ref, { readonly _tag: "Bundled" }>) =>
+  `${bundler.name}@${bundler.version}`;
+
 const path = Command.make(
   "path",
   {
@@ -58,6 +63,10 @@ const path = Command.make(
         Effect.gen(function* () {
           const cache = yield* Cache.root;
           const located = yield* Cache.materialize(cache, ref).pipe(userError);
+          if (ref._tag === "Bundled")
+            yield* Console.error(
+              `${ref.package.name} ${ref.package.version} bundled in ${bundlerOf(ref)}`,
+            );
           yield* alsoInLock(others);
           yield* Console.log(located);
         }),
@@ -78,7 +87,7 @@ const path = Command.make(
 ).pipe(
   Command.withShortDescription("Print the path of a ref's source"),
   Command.withDescription(
-    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, else the lock's one version. A tool resolves from the global table or vp's global npm installs.",
+    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, else the lock's one version. A tool resolves from the global table or vp's global npm installs. An alias, or a name found nowhere else, resolves to the version a direct dependency's bundledVersions names.",
   ),
   Command.withExamples([
     {
@@ -100,6 +109,7 @@ const origin = (ref: Refs.Ref) =>
   Match.valueTags(ref, {
     Lock: () => "lock",
     NpmGlobal: () => "global npm",
+    Bundled: (bundled) => `bundled in ${bundlerOf(bundled)}`,
     Branch: () => "global",
     Command: () => "global",
   });
@@ -128,11 +138,11 @@ const list = Command.make(
           .join("  ")
           .trimEnd(),
       );
-  }),
+  }, Effect.provide(FetchHttpClient.layer)),
 ).pipe(
   Command.withShortDescription("List the project's refs and their cache state"),
   Command.withDescription(
-    "List the workspace package's direct dependencies and every global ref: name, version, origin (lock, global npm, global) and the cached path, or not downloaded. Reads the lock and the cache only; downloads nothing.",
+    "List the workspace package's direct dependencies and every global ref: name, version, origin (lock, global npm, global) and the cached path, or not downloaded. Reads the lock, the installed manifests and the cache; downloads no source.",
   ),
   Command.withExamples([
     {

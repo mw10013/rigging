@@ -40,6 +40,11 @@ export type Ref =
     }
   | { readonly _tag: "NpmGlobal"; readonly package: PnpmLock.Package }
   | {
+      readonly _tag: "Bundled";
+      readonly package: PnpmLock.Package;
+      readonly bundler: PnpmLock.Package;
+    }
+  | {
       readonly _tag: "Branch";
       readonly name: string;
       readonly repo: Repo;
@@ -79,10 +84,14 @@ export type Resolution =
 export interface Context {
   readonly project: Option.Option<PnpmLock.Project>;
   readonly npmGlobals: readonly PnpmLock.Package[];
+  /** Each direct dependency's `bundledVersions`, by the name the importer declares. */
+  readonly bundles: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }
 
 export const nameOf = (ref: Ref) =>
-  ref._tag === "NpmGlobal" ? ref.package.name : ref.name;
+  ref._tag === "NpmGlobal" || ref._tag === "Bundled"
+    ? ref.package.name
+    : ref.name;
 
 const globalRef = (name: string): Option.Option<Ref> =>
   Option.map(Option.fromNullishOr(GLOBALS[name]), (global) => {
@@ -103,13 +112,61 @@ const found = (
   others: readonly PnpmLock.Install[] = [],
 ): Resolution => ({ _tag: "Found", ref, others });
 
+const directRef = (
+  context: Context,
+  name: string,
+  target: PnpmLock.Package,
+): Ref => {
+  const bundled = context.bundles.get(name)?.get(name);
+  return target.name === name || bundled === undefined
+    ? { _tag: "Lock", name, package: target }
+    : {
+        _tag: "Bundled",
+        package: { name, version: bundled },
+        bundler: target,
+      };
+};
+
+const bundledIn = (
+  context: Context,
+  name: string,
+): Option.Option<Resolution> => {
+  const bundlers = Option.match(context.project, {
+    onNone: () => [],
+    onSome: (project) =>
+      [...project.direct].flatMap(([declared, target]) => {
+        const version = context.bundles.get(declared)?.get(name);
+        return version === undefined ? [] : [{ version, bundler: target }];
+      }),
+  });
+  const [first] = bundlers;
+  if (first === undefined) return Option.none();
+  if (bundlers.every(({ version }) => version === first.version))
+    return Option.some(
+      found({
+        _tag: "Bundled",
+        package: { name, version: first.version },
+        bundler: first.bundler,
+      }),
+    );
+  return Option.some({
+    _tag: "Ambiguous",
+    name,
+    candidates: bundlers.map(({ version, bundler }) => ({
+      name,
+      version,
+      dependents: [`${bundler.name}@${bundler.version}`],
+    })),
+  });
+};
+
 const exact = (context: Context, name: string): Option.Option<Resolution> => {
   if (Option.isSome(context.project)) {
     const choice = PnpmLock.choose(context.project.value, name);
-    if (choice._tag === "Primary")
-      return Option.some(
-        found({ _tag: "Lock", name, package: choice.package }, choice.others),
-      );
+    if (choice._tag === "Primary") {
+      const ref = directRef(context, name, choice.package);
+      return Option.some(found(ref, ref._tag === "Lock" ? choice.others : []));
+    }
     if (choice._tag === "Several")
       return Option.some({
         _tag: "Ambiguous",
@@ -121,7 +178,7 @@ const exact = (context: Context, name: string): Option.Option<Resolution> => {
   if (Option.isSome(global)) return Option.some(found(global.value));
   const npm = context.npmGlobals.find((installed) => installed.name === name);
   return npm === undefined
-    ? Option.none()
+    ? bundledIn(context, name)
     : Option.some(found({ _tag: "NpmGlobal", package: npm }));
 };
 
@@ -162,6 +219,9 @@ const missing = (context: Context, name: string): Resolution => ({
       ...directNames(context),
       ...Object.keys(GLOBALS),
       ...context.npmGlobals.map((installed) => installed.name),
+      ...[...context.bundles.values()].flatMap((bundled) => [
+        ...bundled.keys(),
+      ]),
     ]),
   ].toSorted(),
 });
@@ -194,11 +254,7 @@ export const all = (context: Context): readonly Ref[] => [
     onSome: (project) =>
       [...project.direct]
         .toSorted(([a], [b]) => a.localeCompare(b))
-        .map(([name, target]): Ref => ({
-          _tag: "Lock",
-          name,
-          package: target,
-        })),
+        .map(([name, target]) => directRef(context, name, target)),
   }),
   ...Object.keys(GLOBALS).flatMap((name) => Option.toArray(globalRef(name))),
   ...context.npmGlobals.map((installed): Ref => ({

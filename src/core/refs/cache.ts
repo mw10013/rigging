@@ -58,6 +58,7 @@ const Pointer = Schema.fromJsonString(
 type Pointer = typeof Pointer.Type;
 
 const Manifest = Schema.Struct({
+  bundledVersions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   repository: Schema.optional(
     Schema.Union([
       Schema.String,
@@ -269,7 +270,7 @@ const directoryOf = Effect.fn("Cache.directoryOf")(function* (
   return Option.none<string>();
 });
 
-const manifestOf = Effect.fn("Cache.manifestOf")(function* (
+export const manifestOf = Effect.fn("Cache.manifestOf")(function* (
   target: PnpmLock.Package,
 ) {
   const response = yield* HttpClient.get(
@@ -427,6 +428,7 @@ const sourceOf = (cache: string, ref: Ref) =>
   Match.valueTags(ref, {
     Lock: ({ package: target }) => npmSource(cache, target),
     NpmGlobal: ({ package: target }) => npmSource(cache, target),
+    Bundled: ({ package: target }) => npmSource(cache, target),
     Branch: ({ name, repo, branch }) =>
       globalSource(
         cache,
@@ -529,6 +531,7 @@ export const status = (cache: string, ref: Ref) =>
       ),
     NpmGlobal: ({ package: target }) =>
       npmStatus(cache, target, target.version),
+    Bundled: ({ package: target }) => npmStatus(cache, target, target.version),
     Branch: ({ name, repo, branch }) =>
       Effect.map(pointed(cache, name, repo, branch), (found) => ({
         version: branch,
