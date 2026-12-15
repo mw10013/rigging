@@ -142,6 +142,7 @@ The global table holds these refs:
 | `cloudflare-docs` | `cloudflare/cloudflare-docs` | branch `production`            |
 | `cursor-plugins`  | `cursor/plugins`             | branch `main`                  |
 | `executor`        | `UsefulSoftwareCo/executor`  | branch `v2`                    |
+| `kody`            | `kody-hq/kody`               | branch `main`                  |
 | `t3code`          | `pingdotgg/t3code`           | the tag of `t3 --version`      |
 | `hledger`         | `simonmichael/hledger`       | the tag of `hledger --version` |
 
