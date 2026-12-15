@@ -18,6 +18,7 @@ export const GLOBALS: Readonly<Record<string, Global>> = {
   },
   "cursor-plugins": { repo: "cursor/plugins", branch: "main" },
   executor: { repo: "UsefulSoftwareCo/executor", branch: "v2" },
+  kody: { repo: "kody-hq/kody", branch: "main" },
   t3code: { repo: "pingdotgg/t3code", command: ["t3", "--version"] },
   hledger: { repo: "simonmichael/hledger", command: ["hledger", "--version"] },
 };

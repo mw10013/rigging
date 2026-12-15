@@ -133,6 +133,7 @@ describe("resolve", () => {
         "effect",
         "executor",
         "hledger",
+        "kody",
         "t3code",
         "vitest",
       ],
