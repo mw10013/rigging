@@ -1,0 +1,208 @@
+import * as Option from "effect/Option";
+
+import * as PnpmLock from "./pnpm-lock.ts";
+import { Repo } from "./source.ts";
+
+type Global =
+  | { readonly repo: string; readonly branch: string }
+  | {
+      readonly repo: string;
+      readonly command: readonly [string, ...string[]];
+      readonly tag?: string;
+    };
+
+export const GLOBALS: Readonly<Record<string, Global>> = {
+  "cloudflare-docs": {
+    repo: "cloudflare/cloudflare-docs",
+    branch: "production",
+  },
+  "cursor-plugins": { repo: "cursor/plugins", branch: "main" },
+  executor: { repo: "UsefulSoftwareCo/executor", branch: "v2" },
+  t3code: { repo: "pingdotgg/t3code", command: ["t3", "--version"] },
+  hledger: { repo: "simonmichael/hledger", command: ["hledger", "--version"] },
+};
+
+export interface Override {
+  readonly repo?: string;
+  readonly tag?: string;
+  readonly directory?: string;
+}
+
+export const OVERRIDES: Readonly<Record<string, Override>> = {
+  "chrome-devtools-mcp": { tag: "chrome-devtools-mcp-v{version}" },
+};
+
+export type Ref =
+  | {
+      readonly _tag: "Lock";
+      readonly name: string;
+      readonly package: PnpmLock.Package;
+    }
+  | { readonly _tag: "NpmGlobal"; readonly package: PnpmLock.Package }
+  | {
+      readonly _tag: "Branch";
+      readonly name: string;
+      readonly repo: Repo;
+      readonly branch: string;
+    }
+  | {
+      readonly _tag: "Command";
+      readonly name: string;
+      readonly repo: Repo;
+      readonly command: readonly [string, ...string[]];
+      readonly tag: Option.Option<string>;
+    };
+
+export interface Candidate {
+  readonly name: string;
+  readonly version: string;
+  readonly dependents: readonly string[];
+}
+
+export type Resolution =
+  | {
+      readonly _tag: "Found";
+      readonly ref: Ref;
+      readonly others: readonly PnpmLock.Install[];
+    }
+  | {
+      readonly _tag: "Ambiguous";
+      readonly name: string;
+      readonly candidates: readonly Candidate[];
+    }
+  | {
+      readonly _tag: "Missing";
+      readonly name: string;
+      readonly available: readonly string[];
+    };
+
+export interface Context {
+  readonly project: Option.Option<PnpmLock.Project>;
+  readonly npmGlobals: readonly PnpmLock.Package[];
+}
+
+export const nameOf = (ref: Ref) =>
+  ref._tag === "NpmGlobal" ? ref.package.name : ref.name;
+
+const globalRef = (name: string): Option.Option<Ref> =>
+  Option.map(Option.fromNullishOr(GLOBALS[name]), (global) => {
+    const repo = Repo.make(global.repo);
+    return "branch" in global
+      ? { _tag: "Branch", name, repo, branch: global.branch }
+      : {
+          _tag: "Command",
+          name,
+          repo,
+          command: global.command,
+          tag: Option.fromNullishOr(global.tag),
+        };
+  });
+
+const found = (
+  ref: Ref,
+  others: readonly PnpmLock.Install[] = [],
+): Resolution => ({ _tag: "Found", ref, others });
+
+const exact = (context: Context, name: string): Option.Option<Resolution> => {
+  if (Option.isSome(context.project)) {
+    const choice = PnpmLock.choose(context.project.value, name);
+    if (choice._tag === "Primary")
+      return Option.some(
+        found({ _tag: "Lock", name, package: choice.package }, choice.others),
+      );
+    if (choice._tag === "Several")
+      return Option.some({
+        _tag: "Ambiguous",
+        name,
+        candidates: choice.installs.map((install) => ({ name, ...install })),
+      });
+  }
+  const global = globalRef(name);
+  if (Option.isSome(global)) return Option.some(found(global.value));
+  const npm = context.npmGlobals.find((installed) => installed.name === name);
+  return npm === undefined
+    ? Option.none()
+    : Option.some(found({ _tag: "NpmGlobal", package: npm }));
+};
+
+const unscoped = (name: string) =>
+  name.startsWith("@") ? name.slice(name.indexOf("/") + 1) : name;
+
+const candidatesOf = (context: Context, name: string): Candidate[] => [
+  ...Option.match(context.project, {
+    onNone: () => [],
+    onSome: (project) =>
+      (project.installs.get(name) ?? []).map((install) => ({
+        name,
+        ...install,
+      })),
+  }),
+  ...context.npmGlobals
+    .filter((installed) => installed.name === name)
+    .map((installed) => ({ ...installed, dependents: ["global npm"] })),
+];
+
+const projectNames = (context: Context) =>
+  Option.match(context.project, {
+    onNone: () => [],
+    onSome: (project) => [...project.direct.keys(), ...project.installs.keys()],
+  });
+
+const directNames = (context: Context) =>
+  Option.match(context.project, {
+    onNone: () => [],
+    onSome: (project) => [...project.direct.keys()],
+  });
+
+const missing = (context: Context, name: string): Resolution => ({
+  _tag: "Missing",
+  name,
+  available: [
+    ...new Set([
+      ...directNames(context),
+      ...Object.keys(GLOBALS),
+      ...context.npmGlobals.map((installed) => installed.name),
+    ]),
+  ].toSorted(),
+});
+
+export const resolve = (context: Context, name: string): Resolution =>
+  Option.getOrElse(exact(context, name), (): Resolution => {
+    const matches = [
+      ...new Set([
+        ...projectNames(context),
+        ...context.npmGlobals.map((installed) => installed.name),
+      ]),
+    ].filter((other) => other !== name && unscoped(other) === name);
+    const [only, ...rest] = matches;
+    if (only !== undefined && rest.length === 0)
+      return Option.getOrElse(exact(context, only), () =>
+        missing(context, name),
+      );
+    if (only !== undefined)
+      return {
+        _tag: "Ambiguous",
+        name,
+        candidates: matches.flatMap((match) => candidatesOf(context, match)),
+      };
+    return missing(context, name);
+  });
+
+export const all = (context: Context): readonly Ref[] => [
+  ...Option.match(context.project, {
+    onNone: () => [],
+    onSome: (project) =>
+      [...project.direct]
+        .toSorted(([a], [b]) => a.localeCompare(b))
+        .map(([name, target]): Ref => ({
+          _tag: "Lock",
+          name,
+          package: target,
+        })),
+  }),
+  ...Object.keys(GLOBALS).flatMap((name) => Option.toArray(globalRef(name))),
+  ...context.npmGlobals.map((installed): Ref => ({
+    _tag: "NpmGlobal",
+    package: installed,
+  })),
+];
