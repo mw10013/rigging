@@ -145,6 +145,22 @@ describe("rigging refs path", () => {
 
 describe("rigging refs list", () => {
   it(
+    "reads the project's document of a lockfile pnpm 12 writes in two",
+    () => {
+      fs.writeFileSync(
+        path.join(scratch, "project", "pnpm-lock.yaml"),
+        `---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    packageManagerDependencies:\n      pnpm:\n        specifier: 12.16.1\n        version: 12.16.1\n\n---\n${LOCK}`,
+      );
+      const result = rigging(path.join(scratch, "project"), "list");
+      expect(result.code).toBe(0);
+      expect(result.stdout).toMatch(
+        /^effect\s+4\.2\.1\s+lock\s+not downloaded$/mu,
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
     "lists the workspace package's dependencies without downloading",
     () => {
       const result = rigging(

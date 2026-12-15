@@ -77,9 +77,11 @@ const projectAt = Effect.fn("Context.projectAt")(function* (
   const path = yield* Path.Path;
   const file = path.join(directory, "pnpm-lock.yaml");
   const lock = yield* Effect.fromResult(
-    Yaml.parse(yield* fs.readFileString(file)),
+    Yaml.parseAll(yield* fs.readFileString(file)),
   ).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(PnpmLock.Lockfile)),
+    Effect.flatMap((documents) =>
+      Schema.decodeUnknownEffect(PnpmLock.Lockfile)(documents.at(-1)),
+    ),
     Effect.mapError(
       () =>
         new LockfileUnreadableError({
