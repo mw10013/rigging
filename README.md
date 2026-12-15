@@ -120,7 +120,7 @@ checkout made with `git init --separate-git-dir`, since Git does not record wher
 is. Run `sync` in the main checkout instead.
 
 Global references are shared by every project: `cloudflare-docs`, `cloudflare-cli`,
-`chrome-devtools`, `t3code`, `cursor-plugins`, `executor`, `reaper-docs`, `hledger`, `vite-plus`, `vite` and
+`chrome-devtools`, `t3code`, `cursor-plugins`, `executor`, `hledger`, `vite-plus`, `vite` and
 `vitest`. They live in one directory, given with `--directory` or saved in
 `$XDG_CONFIG_HOME/rigging/refs.json` (default `~/.config/rigging/refs.json`):
 
@@ -143,9 +143,7 @@ the lock folder it names.
 
 `sync` needs `git`, `curl` and `tar`. A tool's source matches the version its own CLI reports, so
 `cloudflare-cli`, `chrome-devtools`, `t3code` and `hledger` need `cf`, `chrome-devtools`, `t3` and
-`hledger` on `PATH`. `vite-plus`, `vite` and `vitest` read the global `vp`. `reaper-docs` alone
-needs `linkedom` and `turndown` in the project (`vp add -D linkedom turndown`) and all2md
-(`uv tool install 'all2md[pdf]'`).
+`hledger` on `PATH`. `vite-plus`, `vite` and `vitest` read the global `vp`.
 
 ## Testing
 

@@ -11,7 +11,6 @@ import * as Schema from "effect/Schema";
 
 import * as Lock from "./lock.ts";
 import * as Process from "./process.ts";
-import type { ReaperDocsError } from "./reaper-docs.ts";
 
 class GlobalRefError extends Schema.TaggedError<GlobalRefError>()(
   "GlobalRefError",
@@ -185,29 +184,6 @@ const download = (root: string, name: string, url: string) =>
         "--strip-components=1",
       ]);
     }),
-  );
-
-const reaperDocsSync = (root: string) =>
-  Effect.tryPromise({
-    try: () => import("./reaper-docs.ts"),
-    catch: (cause) =>
-      new GlobalRefError({
-        message:
-          cause instanceof Error &&
-          "code" in cause &&
-          cause.code === "ERR_MODULE_NOT_FOUND" &&
-          /linkedom|turndown/u.test(cause.message)
-            ? "reaper-docs needs linkedom and turndown; add them to the project with `vp add -D linkedom turndown`"
-            : `Cannot load the reaper-docs converter: ${String(cause)}`,
-      }),
-  }).pipe(
-    Effect.flatMap((ReaperDocs) =>
-      replace(root, "reaper-docs", ReaperDocs.downloadInto),
-    ),
-    Effect.map(
-      (destination) =>
-        `reaper-docs: downloaded REAPER API, SDK, guides and community docs (${destination})`,
-    ),
   );
 
 const VERSION = Schema.String.check(
@@ -402,7 +378,6 @@ export const names = [
   "t3code",
   "cursor-plugins",
   "executor",
-  "reaper-docs",
   "hledger",
   "vite-plus",
   "vite",
@@ -414,7 +389,6 @@ type SyncError =
   | GlobalRefError
   | Process.ProcessError
   | Lock.SyncInProgressError
-  | ReaperDocsError
   | PlatformError.PlatformError
   | Config.ConfigError;
 
@@ -458,7 +432,6 @@ const syncs: Record<
     branchSync(root, "cursor-plugins", "cursor/plugins", "main"),
   executor: (root: string) =>
     branchSync(root, "executor", "UsefulSoftwareCo/executor", "v2"),
-  "reaper-docs": reaperDocsSync,
   hledger: hledgerSync,
   "vite-plus": (root: string) => toolchainSync(root, "vite-plus"),
   vite: (root: string) => toolchainSync(root, "vite"),
