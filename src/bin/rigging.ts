@@ -28,7 +28,7 @@ else {
       "  local    this checkout's dev and e2e stages: start a server, destroy a stage (Cloudflare)",
       "  stage    staging and production deploys on Workers Builds (Cloudflare)",
       "  logs     a deployed stage's Worker logs (Cloudflare)",
-      "  refs     reading copies of dependency and tool sources: status and sync",
+      "  refs     source of the project's dependencies and shared tools: path and list",
       "",
     ].join("\n"),
   );

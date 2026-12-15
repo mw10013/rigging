@@ -1,0 +1,555 @@
+import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Match from "effect/Match";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import type * as PnpmLock from "./pnpm-lock.ts";
+import * as Process from "./process.ts";
+import { OVERRIDES, type Ref } from "./refs.ts";
+import {
+  Commit,
+  commitOfTag,
+  packageTags,
+  Repo,
+  repoOf,
+  type Source,
+  tagsFromTemplate,
+  toolTags,
+  versionToken,
+} from "./source.ts";
+
+export class SourceNotFoundError extends Schema.TaggedError<SourceNotFoundError>()(
+  "SourceNotFoundError",
+  { message: Schema.String },
+) {}
+
+const POINTER_TTL = Duration.hours(24);
+const STAGING_TTL = Duration.hours(24);
+
+const Located = Schema.Struct({ repo: Repo, commit: Commit });
+type Located = typeof Located.Type;
+
+const Indexed = Schema.fromJsonString(
+  Schema.Struct({
+    repo: Repo,
+    commit: Commit,
+    directory: Schema.OptionFromOptionalKey(Schema.String),
+  }),
+  { space: 2 },
+);
+
+const Pointer = Schema.fromJsonString(
+  Schema.Struct({
+    version: Schema.String,
+    checkedAt: Schema.DateTimeUtcFromString,
+    current: Located,
+    previous: Schema.OptionFromOptionalKey(Located),
+  }),
+  { space: 2 },
+);
+type Pointer = typeof Pointer.Type;
+
+const Manifest = Schema.Struct({
+  bundledVersions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  repository: Schema.optional(
+    Schema.Union([
+      Schema.String,
+      Schema.Struct({
+        url: Schema.String,
+        directory: Schema.optional(Schema.String),
+      }),
+    ]),
+  ),
+});
+
+const PackageName = Schema.fromJsonString(
+  Schema.Struct({ name: Schema.optional(Schema.String) }),
+);
+
+export const root = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  const xdg = Option.filter(
+    yield* Config.option(Config.String("XDG_CACHE_HOME")),
+    (value) => value !== "",
+  );
+  const base = Option.isSome(xdg)
+    ? xdg.value
+    : path.join(yield* Config.String("HOME"), ".cache");
+  return path.join(base, "rigging", "refs", "v1");
+});
+
+const entryOf = (path: Path.Path, cache: string, located: Located) =>
+  path.join(cache, `${located.repo}@${located.commit}`);
+
+const npmIndexOf = (path: Path.Path, cache: string, target: PnpmLock.Package) =>
+  path.join(
+    cache,
+    "index",
+    "npm",
+    `${encodeURIComponent(target.name)}@${target.version}.json`,
+  );
+
+const pointerOf = (path: Path.Path, cache: string, name: string) =>
+  path.join(cache, "index", "global", `${name}.json`);
+
+const read = Effect.fnUntraced(function* <A>(
+  schema: Schema.Codec<A, string>,
+  file: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* fs.exists(file))) return Option.none<A>();
+  return yield* Schema.decodeEffect(schema)(
+    yield* fs.readFileString(file),
+  ).pipe(Effect.option);
+});
+
+const staging = Effect.fnUntraced(function* (cache: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = path.join(cache, ".staging");
+  yield* fs.makeDirectory(directory, { recursive: true });
+  const cutoff = DateTime.subtractDuration(yield* DateTime.now, STAGING_TTL);
+  for (const entry of yield* fs.readDirectory(directory)) {
+    const stale = path.join(directory, entry);
+    const modified = Option.flatMap(
+      yield* fs.stat(stale).pipe(Effect.option),
+      (info) => info.mtime,
+    );
+    if (
+      Option.isSome(modified) &&
+      DateTime.isLessThan(DateTime.fromDateUnsafe(modified.value), cutoff)
+    )
+      yield* fs.remove(stale, { recursive: true, force: true });
+  }
+  return yield* fs.makeTempDirectoryScoped({ directory });
+});
+
+const write = Effect.fnUntraced(function* <A>(
+  cache: string,
+  schema: Schema.Codec<A, string>,
+  file: string,
+  value: A,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* Schema.encodeEffect(schema)(value);
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const staged = path.join(yield* staging(cache), "file.json");
+      yield* fs.writeFileString(staged, `${text}\n`);
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.rename(staged, file);
+    }),
+  );
+});
+
+const ensureEntry = Effect.fn("Cache.ensureEntry")(function* (
+  cache: string,
+  located: Located,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const entry = entryOf(path, cache, located);
+  if (yield* fs.exists(entry)) return entry;
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const stage = yield* staging(cache);
+      const archive = path.join(stage, "source.tar.gz");
+      const contents = path.join(stage, "contents");
+      yield* fs.makeDirectory(contents);
+      const response = yield* HttpClient.get(
+        `https://codeload.github.com/${located.repo}/tar.gz/${located.commit}`,
+      ).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
+      yield* Stream.run(response.stream, fs.sink(archive));
+      yield* Process.run(stage, "tar", [
+        "-xzf",
+        archive,
+        "-C",
+        contents,
+        "--strip-components=1",
+      ]);
+      yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
+      yield* fs
+        .rename(contents, entry)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.flatMap(fs.exists(entry), (won) =>
+              won ? Effect.void : Effect.fail(error),
+            ),
+          ),
+        );
+    }),
+  );
+  return entry;
+});
+
+const lsRemote = (repo: Repo, patterns: readonly string[]) =>
+  Process.run(".", "git", [
+    "ls-remote",
+    `https://github.com/${repo}.git`,
+    ...patterns,
+  ]);
+
+const tagCommit = Effect.fn("Cache.tagCommit")(function* (
+  repo: Repo,
+  tags: readonly string[],
+) {
+  const output = yield* lsRemote(
+    repo,
+    tags.flatMap((tag) => [`refs/tags/${tag}`, `refs/tags/${tag}^{}`]),
+  );
+  return yield* Option.match(commitOfTag(output, tags), {
+    onNone: () =>
+      Effect.fail(
+        new SourceNotFoundError({
+          message: `${repo} has no tag ${tags.join(", ")}`,
+        }),
+      ),
+    onSome: Effect.succeed,
+  });
+});
+
+const branchCommit = Effect.fn("Cache.branchCommit")(function* (
+  repo: Repo,
+  branch: string,
+) {
+  const head = `refs/heads/${branch}`;
+  const line = (yield* lsRemote(repo, [head]))
+    .split("\n")
+    .find((entry) => entry.endsWith(`\t${head}`));
+  return yield* Option.match(
+    Option.flatMap(Option.fromNullishOr(line?.split("\t")[0]), (commit) =>
+      Commit.makeOption(commit),
+    ),
+    {
+      onNone: () =>
+        Effect.fail(
+          new SourceNotFoundError({
+            message: `${repo} has no branch ${branch}`,
+          }),
+        ),
+      onSome: Effect.succeed,
+    },
+  );
+});
+
+const directoryOf = Effect.fn("Cache.directoryOf")(function* (
+  entry: string,
+  name: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const manifests = (yield* fs.readDirectory(entry, { recursive: true }))
+    .filter(
+      (file) =>
+        path.basename(file) === "package.json" &&
+        !file.split(path.sep).includes("node_modules"),
+    )
+    .toSorted(
+      (a, b) =>
+        a.split(path.sep).length - b.split(path.sep).length ||
+        a.localeCompare(b),
+    );
+  for (const manifest of manifests) {
+    const declared = yield* Schema.decodeEffect(PackageName)(
+      yield* fs.readFileString(path.join(entry, manifest)),
+    ).pipe(Effect.option);
+    if (Option.isSome(declared) && declared.value.name === name) {
+      const directory = path.dirname(manifest);
+      return directory === "." ? Option.none<string>() : Option.some(directory);
+    }
+  }
+  return Option.none<string>();
+});
+
+export const manifestOf = Effect.fn("Cache.manifestOf")(function* (
+  target: PnpmLock.Package,
+) {
+  const response = yield* HttpClient.get(
+    `https://registry.npmjs.org/${target.name}/${target.version}`,
+  );
+  if (response.status === 404)
+    return yield* new SourceNotFoundError({
+      message: `npm has no ${target.name}@${target.version}`,
+    });
+  return yield* HttpClientResponse.filterStatusOk(response).pipe(
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(Manifest)),
+  );
+});
+
+const npmSource = Effect.fn("Cache.npmSource")(function* (
+  cache: string,
+  target: PnpmLock.Package,
+) {
+  const path = yield* Path.Path;
+  const file = npmIndexOf(path, cache, target);
+  const indexed = yield* read(Indexed, file);
+  if (Option.isSome(indexed)) {
+    yield* ensureEntry(cache, indexed.value);
+    return indexed.value;
+  }
+  const override = OVERRIDES[target.name] ?? {};
+  const { repository } = yield* manifestOf(target);
+  const declared =
+    typeof repository === "string" ? { url: repository } : repository;
+  const repo = yield* Option.match(
+    override.repo === undefined
+      ? Option.flatMap(Option.fromNullishOr(declared?.url), repoOf)
+      : Option.some(Repo.make(override.repo)),
+    {
+      onNone: () =>
+        Effect.fail(
+          new SourceNotFoundError({
+            message: `${target.name}@${target.version}: repository ${declared?.url ?? "(none)"} is not on GitHub`,
+          }),
+        ),
+      onSome: Effect.succeed,
+    },
+  );
+  const commit = yield* tagCommit(
+    repo,
+    override.tag === undefined
+      ? packageTags(target.name, target.version)
+      : tagsFromTemplate(override.tag, target.version),
+  );
+  const entry = yield* ensureEntry(cache, { repo, commit });
+  const hint = override.directory ?? declared?.directory;
+  const source: Source = {
+    repo,
+    commit,
+    directory:
+      hint === undefined
+        ? yield* directoryOf(entry, target.name)
+        : Option.some(hint),
+  };
+  yield* write(cache, Indexed, file, source);
+  return source;
+});
+
+const repoint = Effect.fn("Cache.repoint")(function* (
+  cache: string,
+  name: string,
+  version: string,
+  located: Located,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = pointerOf(path, cache, name);
+  const before = yield* read(Pointer, file);
+  const same = (other: Located) =>
+    other.repo === located.repo && other.commit === located.commit;
+  const pointer: Pointer = {
+    version,
+    checkedAt: yield* DateTime.now,
+    current: located,
+    previous: Option.flatMap(before, ({ current, previous }) =>
+      same(current) ? previous : Option.some(current),
+    ),
+  };
+  yield* write(cache, Pointer, file, pointer);
+  if (Option.isSome(before) && !same(before.value.current))
+    for (const dropped of Option.toArray(before.value.previous))
+      if (!same(dropped))
+        yield* fs.remove(entryOf(path, cache, dropped), {
+          recursive: true,
+          force: true,
+        });
+});
+
+const fresh = Effect.fnUntraced(function* (
+  pointer: Option.Option<Pointer>,
+  repo: Repo,
+  version: string,
+  ttl: Option.Option<Duration.Duration>,
+) {
+  if (Option.isNone(pointer)) return Option.none<Located>();
+  const { current, checkedAt } = pointer.value;
+  if (current.repo !== repo || pointer.value.version !== version)
+    return Option.none<Located>();
+  if (Option.isNone(ttl)) return Option.some(current);
+  const now = yield* DateTime.now;
+  return DateTime.isLessThan(now, DateTime.addDuration(checkedAt, ttl.value))
+    ? Option.some(current)
+    : Option.none<Located>();
+});
+
+const toolVersion = Effect.fn("Cache.toolVersion")(function* (
+  ref: Extract<Ref, { readonly _tag: "Command" }>,
+) {
+  const [executable, ...args] = ref.command;
+  const shown = ref.command.join(" ");
+  const output = yield* Process.run(".", executable, args).pipe(
+    Effect.mapError(
+      () =>
+        new SourceNotFoundError({
+          message: `${ref.name}: \`${shown}\` failed; is it on PATH?`,
+        }),
+    ),
+  );
+  return yield* Option.match(versionToken(output), {
+    onNone: () =>
+      Effect.fail(
+        new SourceNotFoundError({
+          message: `${ref.name}: no version in \`${shown}\` output: ${output}`,
+        }),
+      ),
+    onSome: Effect.succeed,
+  });
+});
+
+const globalSource = Effect.fnUntraced(function* <E, R>(
+  cache: string,
+  name: string,
+  version: string,
+  repo: Repo,
+  ttl: Option.Option<Duration.Duration>,
+  commit: Effect.Effect<Commit, E, R>,
+) {
+  const path = yield* Path.Path;
+  const pointer = yield* read(Pointer, pointerOf(path, cache, name));
+  const kept = yield* fresh(pointer, repo, version, ttl);
+  const located = Option.isSome(kept)
+    ? kept.value
+    : { repo, commit: yield* commit };
+  yield* ensureEntry(cache, located);
+  if (Option.isNone(kept)) yield* repoint(cache, name, version, located);
+  return { ...located, directory: Option.none<string>() };
+});
+
+const sourceOf = (cache: string, ref: Ref) =>
+  Match.valueTags(ref, {
+    Lock: ({ package: target }) => npmSource(cache, target),
+    NpmGlobal: ({ package: target }) => npmSource(cache, target),
+    Bundled: ({ package: target }) => npmSource(cache, target),
+    Branch: ({ name, repo, branch }) =>
+      globalSource(
+        cache,
+        name,
+        branch,
+        repo,
+        Option.some(POINTER_TTL),
+        branchCommit(repo, branch),
+      ),
+    Command: (command) =>
+      Effect.flatMap(toolVersion(command), (version) =>
+        globalSource(
+          cache,
+          command.name,
+          version,
+          command.repo,
+          Option.none(),
+          tagCommit(
+            command.repo,
+            Option.match(command.tag, {
+              onNone: () => toolTags(version),
+              onSome: (template) => tagsFromTemplate(template, version),
+            }),
+          ),
+        ),
+      ),
+  });
+
+const pathOf = (path: Path.Path, cache: string, source: Source) =>
+  Option.match(source.directory, {
+    onNone: () => entryOf(path, cache, source),
+    onSome: (directory) => path.join(entryOf(path, cache, source), directory),
+  });
+
+export const materialize = Effect.fn("Cache.materialize")(function* (
+  cache: string,
+  ref: Ref,
+) {
+  const path = yield* Path.Path;
+  return pathOf(path, cache, yield* sourceOf(cache, ref));
+});
+
+export interface Status {
+  readonly version: string;
+  readonly path: Option.Option<string>;
+}
+
+const cachedPath = Effect.fnUntraced(function* (
+  cache: string,
+  source: Option.Option<Source>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (Option.isNone(source)) return Option.none<string>();
+  const located = pathOf(path, cache, source.value);
+  return (yield* fs.exists(located)) ? Option.some(located) : Option.none();
+});
+
+const pointed = Effect.fnUntraced(function* (
+  cache: string,
+  name: string,
+  repo: Repo,
+  version: string,
+) {
+  const path = yield* Path.Path;
+  const pointer = yield* read(Pointer, pointerOf(path, cache, name));
+  return yield* cachedPath(
+    cache,
+    Option.map(
+      yield* fresh(pointer, repo, version, Option.none()),
+      (located): Source => ({ ...located, directory: Option.none() }),
+    ),
+  );
+});
+
+const npmStatus = Effect.fnUntraced(function* (
+  cache: string,
+  target: PnpmLock.Package,
+  version: string,
+) {
+  const path = yield* Path.Path;
+  return {
+    version,
+    path: yield* cachedPath(
+      cache,
+      yield* read(Indexed, npmIndexOf(path, cache, target)),
+    ),
+  };
+});
+
+export const status = (cache: string, ref: Ref) =>
+  Match.valueTags(ref, {
+    Lock: ({ name, package: target }) =>
+      npmStatus(
+        cache,
+        target,
+        name === target.name
+          ? target.version
+          : `${target.name}@${target.version}`,
+      ),
+    NpmGlobal: ({ package: target }) =>
+      npmStatus(cache, target, target.version),
+    Bundled: ({ package: target }) => npmStatus(cache, target, target.version),
+    Branch: ({ name, repo, branch }) =>
+      Effect.map(pointed(cache, name, repo, branch), (found) => ({
+        version: branch,
+        path: found,
+      })),
+    Command: (command) =>
+      toolVersion(command).pipe(
+        Effect.flatMap((version) =>
+          Effect.map(
+            pointed(cache, command.name, command.repo, version),
+            (found) => ({ version, path: found }),
+          ),
+        ),
+        Effect.catchTag("SourceNotFoundError", () =>
+          Effect.succeed<Status>({
+            version: "not installed",
+            path: Option.none(),
+          }),
+        ),
+      ),
+  });

@@ -5,6 +5,5 @@ coverage/
 .DS_Store
 .rigging/
 .test-results/
-/refs
 .vitest/
 /verification/*/.work.*

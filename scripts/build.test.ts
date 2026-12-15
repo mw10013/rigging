@@ -60,14 +60,12 @@ const filesUnder = (directory: string): string[] =>
         : [path.join(directory, entry.name)],
     );
 
-const specifiersOf = (file: string, dynamic = true): string[] => {
+const specifiersOf = (file: string): string[] => {
   const text = fs.readFileSync(file, "utf8");
   const pattern =
     /^(?:import|export)\s[^;"']*?from\s*["'](?<named>[^"']+)["']|^import\s*["'](?<bare>[^"']+)["']|\bimport\(\s*["'](?<dynamic>[^"']+)["']\s*\)/gmu;
-  return [...text.matchAll(pattern)].flatMap(({ groups }) =>
-    groups?.dynamic !== undefined && !dynamic
-      ? []
-      : [groups?.named ?? groups?.bare ?? groups?.dynamic ?? ""],
+  return [...text.matchAll(pattern)].map(
+    ({ groups }) => groups?.named ?? groups?.bare ?? groups?.dynamic ?? "",
   );
 };
 
@@ -78,16 +76,13 @@ const packageOf = (specifier: string) => {
   return specifier.startsWith("@") ? `${first}/${second}` : first;
 };
 
-const bareSpecifiersReachedFrom = (
-  entry: string,
-  dynamic = true,
-): Set<string> => {
+const bareSpecifiersReachedFrom = (entry: string): Set<string> => {
   const bare = new Set<string>();
   const seen = new Set<string>();
   const visit = (file: string) => {
     if (seen.has(file)) return;
     seen.add(file);
-    for (const specifier of specifiersOf(file, dynamic))
+    for (const specifier of specifiersOf(file))
       if (isRelative(specifier))
         visit(path.resolve(path.dirname(file), specifier));
       else bare.add(specifier);
@@ -251,22 +246,6 @@ describe("the built package", () => {
     const reached = bareSpecifiersReachedFrom(server);
     expect(reached.size).toBeGreaterThan(0);
     expect(alchemyOrPlaywright(reached)).toEqual([]);
-  });
-
-  it("loads linkedom and turndown in rigging refs only for the reaper-docs sync, as they are optional peers", () => {
-    const refs = path.join(
-      path.dirname(manifest.bin.rigging ?? ""),
-      "../core/refs/command.mjs",
-    );
-    const htmlTools = (specifiers: Iterable<string>) =>
-      [...specifiers].filter((specifier) =>
-        ["linkedom", "turndown"].includes(packageOf(specifier)),
-      );
-    expect(htmlTools(bareSpecifiersReachedFrom(refs, false))).toEqual([]);
-    expect(htmlTools(bareSpecifiersReachedFrom(refs)).toSorted()).toEqual([
-      "linkedom",
-      "turndown",
-    ]);
   });
 });
 
