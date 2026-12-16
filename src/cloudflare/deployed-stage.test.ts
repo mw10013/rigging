@@ -1478,6 +1478,36 @@ describe("destroy", () => {
 });
 
 describe("deploy", () => {
+  const { name, root: workspace } = app();
+  const schemaModule = pathToFileURL(
+    path.join(workspace, "node_modules/effect/dist/Schema.js"),
+  ).href;
+  let root = "";
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "rigging-app-"));
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name }));
+    fs.mkdirSync(path.join(root, "stacks"));
+    fs.writeFileSync(
+      path.join(root, "stacks/stage-env.ts"),
+      `import * as Schema from ${JSON.stringify(schemaModule)};
+export default Schema.Struct({
+  API_KEY: Schema.NonEmptyString,
+  REGION: Schema.String,
+  API_SECRET: Schema.Redacted(Schema.String),
+  PEM: Schema.Redacted(Schema.String),
+  CONTROL_TOKEN: Schema.optional(Schema.Redacted(Schema.String)),
+});
+`,
+    );
+    vi.spyOn(process, "cwd").mockReturnValue(root);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
   interface Spawned {
     readonly command: string;
     readonly args: readonly string[];
@@ -1524,16 +1554,20 @@ describe("deploy", () => {
     return exit.then((result) => ({ result, events }));
   };
 
-  const DOTENV = [
-    `API_KEY=key`,
-    `API_SECRET=${SECRET}`,
-    `EMPTY=`,
+  const CREDENTIALS = [
     `CLOUDFLARE_API_TOKEN=cf-token`,
     `CLOUDFLARE_ACCOUNT_ID=account-1`,
+  ];
+  const FIELDS = [
+    `API_KEY=key`,
+    `REGION=eu`,
+    `API_SECRET=${SECRET}`,
+    `CONTROL_TOKEN=`,
     `PEM="-----BEGIN-----\nabc%def\n-----END-----"`,
-  ].join("\n");
+  ];
+  const DOTENV = [...CREDENTIALS, ...FIELDS].join("\n");
 
-  it("masks every value before anything else prints, then deploys with the dotenv's values and the deploy run", async () => {
+  it("masks only the API token and the secret fields before anything else prints, then deploys with the credentials, the set fields and the deploy run", async () => {
     const { result, events } = await run({ RIGGING_STAGE_ENV: DOTENV });
     expect(Exit.isSuccess(result)).toBe(true);
     const [masks, spawned, ...rest] = events;
@@ -1541,10 +1575,8 @@ describe("deploy", () => {
       typeof masks === "string" && masks.split("\n").toSorted(),
     ).toStrictEqual(
       [
-        "::add-mask::key",
-        `::add-mask::${SECRET}`,
         "::add-mask::cf-token",
-        "::add-mask::account-1",
+        `::add-mask::${SECRET}`,
         "::add-mask::-----BEGIN-----%0Aabc%25def%0A-----END-----",
         "::add-mask::-----BEGIN-----",
         "::add-mask::abc%25def",
@@ -1556,24 +1588,16 @@ describe("deploy", () => {
       args: ["deploy", "--stage", "staging", "--yes"],
       env: {
         API_KEY: "key",
+        REGION: "eu",
         API_SECRET: SECRET,
-        EMPTY: "",
+        PEM: "-----BEGIN-----\nabc%def\n-----END-----",
         CLOUDFLARE_API_TOKEN: "cf-token",
         CLOUDFLARE_ACCOUNT_ID: "account-1",
-        PEM: "-----BEGIN-----\nabc%def\n-----END-----",
+        RIGGING_STAGE_ENV: undefined,
         DEVKIT_STAGE_RUN: "deploy",
       },
     });
     expect(rest).toStrictEqual([]);
-  });
-
-  it("keeps the deploy run when the dotenv sets the run variable itself", async () => {
-    const { events } = await run({
-      RIGGING_STAGE_ENV: "API_KEY=key\nDEVKIT_STAGE_RUN=destroy",
-    });
-    expect(events.at(-1)).toMatchObject({
-      env: { DEVKIT_STAGE_RUN: "deploy" },
-    });
   });
 
   it("fails naming the variable, printing and spawning nothing, when it is unset, empty or holds no variables", async () => {
@@ -1586,6 +1610,43 @@ describe("deploy", () => {
       expect(failureOf(result)).toContain(
         "RIGGING_STAGE_ENV is unset or holds no variables",
       );
+      expect(events).toStrictEqual([]);
+    }
+  });
+
+  it("fails naming each missing credential, printing and spawning nothing", async () => {
+    for (const [lines, missing] of [
+      [[CREDENTIALS[1], ...FIELDS], "CLOUDFLARE_API_TOKEN"],
+      [
+        [`CLOUDFLARE_API_TOKEN=`, CREDENTIALS[1], ...FIELDS],
+        "CLOUDFLARE_API_TOKEN",
+      ],
+      [[CREDENTIALS[0], ...FIELDS], "CLOUDFLARE_ACCOUNT_ID"],
+      [FIELDS, "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID"],
+    ] as const) {
+      const { result, events } = await run({
+        RIGGING_STAGE_ENV: lines.join("\n"),
+      });
+      expect(failureOf(result)).toContain(
+        `RIGGING_STAGE_ENV lacks ${missing},`,
+      );
+      expect(events).toStrictEqual([]);
+    }
+  });
+
+  it("fails printing and spawning nothing when a field is invalid or undeclared, the run variable included", async () => {
+    for (const [extra, problem] of [
+      [`API_KEY=`, "lacks or has invalid API_KEY"],
+      [`EXTRA=1`, "holds EXTRA, which stacks/stage-env.ts does not declare"],
+      [
+        `DEVKIT_STAGE_RUN=destroy`,
+        "holds DEVKIT_STAGE_RUN, which stacks/stage-env.ts does not declare",
+      ],
+    ] as const) {
+      const { result, events } = await run({
+        RIGGING_STAGE_ENV: `${DOTENV}\n${extra}`,
+      });
+      expect(failureOf(result)).toContain(`RIGGING_STAGE_ENV ${problem}`);
       expect(events).toStrictEqual([]);
     }
   });

@@ -1118,14 +1118,14 @@ const valuesOf = (variables: readonly StageVariable[]) =>
   ]);
 
 const alchemyEnv = (
-  values: Record.ReadonlyRecord<string, string>,
+  values: Record.ReadonlyRecord<string, string | undefined>,
   run: StageRun,
 ) => ({ ...values, [STAGE_RUN]: run });
 
 const alchemy = Effect.fn("DeployedStage.alchemy")(function* (
   args: readonly string[],
   run: StageRun,
-  values: Record.ReadonlyRecord<string, string> = {},
+  values: Record.ReadonlyRecord<string, string | undefined> = {},
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const exitCode = yield* spawner
@@ -1157,32 +1157,58 @@ const escapeCommandData = (value: string) =>
  * GitHub Actions' `add-mask` command for each value, then for each line of a multi-line one: the
  * runner masks the log line by line. Escaped as `@actions/core` escapes command data.
  */
-const maskCommands = (
-  values: Record.ReadonlyRecord<string, string>,
-): readonly string[] =>
-  Array.dedupe(
-    Object.values(values).flatMap((value) => [value, ...value.split(/\r?\n/u)]),
-  )
+const maskCommands = (values: readonly string[]): readonly string[] =>
+  Array.dedupe(values.flatMap((value) => [value, ...value.split(/\r?\n/u)]))
     .filter((value) => value !== "")
     .map((value) => `::add-mask::${escapeCommandData(value)}`);
 
 /**
- * The CI entry point: deploys `stage` with the dotenv in {@link STAGE_ENV}, its values masked in
- * the log before anything else prints. The guard admits it only in GitHub Actions on the stage's
- * branch.
+ * The CI entry point: deploys `stage` with the dotenv in {@link STAGE_ENV}: the Cloudflare
+ * credentials, then the app's fields, validated against {@link STAGE_ENV_MODULE}. Before anything
+ * else prints, it masks the API token and each secret field's value in the log; plain fields and
+ * the account id stay readable. The guard admits it only in GitHub Actions on the stage's branch.
  */
 export const deploy = Effect.fn("DeployedStage.deploy")(function* (
   stage: Deployed,
 ) {
-  const values = parseDotenv(
+  const file = parseDotenv(
     yield* Config.String(STAGE_ENV).pipe(Config.withDefault(""), Effect.orDie),
   );
-  if (Record.isEmptyRecord(values))
+  if (Record.isEmptyRecord(file))
     return yield* new StageError({
       message: `${STAGE_ENV} is unset or holds no variables; it holds ${stage}'s dotenv, which the workflow passes from the repository secret`,
     });
-  yield* Console.log(maskCommands(values).join("\n"));
-  yield* alchemy(["deploy", "--stage", stage, "--yes"], "deploy", values);
+  const {
+    CLOUDFLARE_API_TOKEN: apiToken,
+    CLOUDFLARE_ACCOUNT_ID: accountId,
+    ...values
+  } = file;
+  if (!apiToken || !accountId)
+    return yield* new StageError({
+      message: `${STAGE_ENV} lacks ${[
+        ...(apiToken ? [] : ["CLOUDFLARE_API_TOKEN"]),
+        ...(accountId ? [] : ["CLOUDFLARE_ACCOUNT_ID"]),
+      ].join(" and ")}, the Cloudflare credentials alchemy deploys with`,
+    });
+  const variables = yield* stageVariables(
+    yield* loadStageFields(),
+    values,
+    STAGE_ENV,
+  );
+  yield* Console.log(
+    maskCommands([
+      apiToken,
+      ...variables
+        .filter(({ secret }) => secret)
+        .map(({ value }) => Redacted.value(value)),
+    ]).join("\n"),
+  );
+  yield* alchemy(["deploy", "--stage", stage, "--yes"], "deploy", {
+    ...valuesOf(variables),
+    CLOUDFLARE_API_TOKEN: apiToken,
+    CLOUDFLARE_ACCOUNT_ID: accountId,
+    [STAGE_ENV]: undefined,
+  });
 });
 
 /**
