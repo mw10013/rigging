@@ -17,10 +17,10 @@ export interface App {
   /** `package.json`'s `name`: the app's Alchemy stack and the prefix of its deployed Workers. */
   readonly name: string;
   /**
-   * `package.json`'s `rigging.buildPathExcludes`, default `[]`: the deployed stages' Workers Builds
-   * watch path excludes. A push that changes only files these match does not build.
+   * `package.json`'s `rigging.deployPathsIgnore`, default `[]`: GitHub Actions `paths-ignore`
+   * globs for the deploy workflow. A push that changes only files these match does not deploy.
    */
-  readonly buildPathExcludes: readonly string[];
+  readonly deployPathsIgnore: readonly string[];
 }
 
 export class NoAppError extends Schema.TaggedError<NoAppError>()("NoAppError", {
@@ -37,7 +37,7 @@ const decodeManifest = Schema.decodeUnknownSync(
       name: Schema.String,
       rigging: Schema.optionalKey(
         Schema.Struct({
-          buildPathExcludes: Schema.optionalKey(Schema.Array(Schema.String)),
+          deployPathsIgnore: Schema.optionalKey(Schema.Array(Schema.String)),
         }),
       ),
     }),
@@ -65,7 +65,7 @@ export const app = (directory: string = process.cwd()): App => {
       return {
         root: candidate,
         name,
-        buildPathExcludes: rigging?.buildPathExcludes ?? [],
+        deployPathsIgnore: rigging?.deployPathsIgnore ?? [],
       };
     }
     const parent = path.dirname(candidate);

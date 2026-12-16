@@ -1130,7 +1130,7 @@ export default Schema.Struct({
       path.join(root, "package.json"),
       JSON.stringify({
         name,
-        rigging: { buildPathExcludes: ["main.journal", "years/*"] },
+        rigging: { deployPathsIgnore: ["main.journal", "years/*"] },
       }),
     );
     // The fake keeps serving the old configuration, so up reports it still drifts after the update.

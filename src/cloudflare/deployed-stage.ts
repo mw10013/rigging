@@ -436,7 +436,7 @@ const readPlan = Effect.fn("DeployedStage.readPlan")(function* (
   const canonical = canonicalBuild(
     stage,
     Option.getOrNull(buildToken),
-    app().buildPathExcludes,
+    app().deployPathsIgnore,
   );
   const repo = yield* githubRepo();
   const config = Option.isSome(tag)
