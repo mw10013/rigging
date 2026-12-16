@@ -63,6 +63,7 @@ import {
   type Website,
   workerNamesOf,
 } from "./teardown.ts";
+import { WORKFLOW_PATH, workflowText } from "./workflow.ts";
 
 class StageError extends Schema.TaggedError<StageError>()("StageError", {
   message: Schema.String,
@@ -1508,6 +1509,22 @@ const reset = Effect.fn("DeployedStage.reset")(function* (
   yield* up(stage, { dryRun: false, confirmed: false });
 });
 
+/** Writes the deploy workflow for the app's `rigging.deployPathsIgnore`; rerunning it is safe. */
+export const writeWorkflow = Effect.fn("DeployedStage.writeWorkflow")(
+  function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const file = path.join(app().root, WORKFLOW_PATH);
+    yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+    yield* fs.writeFileString(file, workflowText(app().deployPathsIgnore));
+    yield* Console.log(
+      `wrote ${WORKFLOW_PATH}; commit it and push it to main, then production`,
+    );
+  },
+  Effect.mapError(
+    () => new StageError({ message: `cannot write ${WORKFLOW_PATH}` }),
+  ),
+);
+
 const toUserError = (error: StageError) =>
   new CliError.UserError({ cause: error, userMessage: error.message });
 
@@ -1576,6 +1593,14 @@ const deployCommand = Command.make(
   ),
 );
 
+const workflowCommand = Command.make("workflow", {}, () =>
+  writeWorkflow().pipe(Effect.mapError(toUserError)),
+).pipe(
+  Command.withDescription(
+    `Write ${WORKFLOW_PATH}, which deploys main to staging and production to production in GitHub Actions, skipping a push that changes only files package.json's rigging.deployPathsIgnore matches.`,
+  ),
+);
+
 const resetCommand = Command.make(
   "reset",
   {
@@ -1639,6 +1664,7 @@ export const command = Command.make("stage").pipe(
   ),
   Command.withSubcommands([
     upCommand,
+    workflowCommand,
     deployCommand,
     checkCommand,
     waitCommand,

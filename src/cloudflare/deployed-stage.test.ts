@@ -50,7 +50,9 @@ import {
   up,
   variableProblems,
   wait,
+  writeWorkflow,
 } from "./deployed-stage.ts";
+import { workflowText } from "./workflow.ts";
 
 const TOKEN = "9faa0f15-edb6-4265-aa27-2f944dd4c14e";
 
@@ -1657,5 +1659,43 @@ export default Schema.Struct({
       "alchemy deploy --stage staging --yes exited 1",
     );
     expect(events[0]).toContain(`::add-mask::${SECRET}`);
+  });
+});
+
+describe("writeWorkflow", () => {
+  let root = "";
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "rigging-app-"));
+    fs.writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({
+        name: "app",
+        rigging: { deployPathsIgnore: ["docs/**"] },
+      }),
+    );
+    vi.spyOn(process, "cwd").mockReturnValue(root);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("writes the workflow for package.json's globs, and a rerun writes the same file", async () => {
+    const file = path.join(root, ".github/workflows/rigging-deploy.yml");
+    for (const _ of [1, 2]) {
+      const exit = await Effect.runPromiseExit(
+        writeWorkflow().pipe(
+          Effect.provide(NodeServices.layer),
+          Effect.provideService(Console.Console, {
+            ...console,
+            log: () => undefined,
+          }),
+        ),
+      );
+      expect(failureOf(exit)).toBe("");
+      expect(fs.readFileSync(file, "utf8")).toBe(workflowText(["docs/**"]));
+    }
   });
 });
