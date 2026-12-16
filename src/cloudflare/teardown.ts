@@ -192,9 +192,9 @@ export const leftovers = (
       )
       .map(({ hostname }): Leftover => ({ _tag: "CustomDomain", hostname })),
     ...Option.toArray(inventory.ci).flatMap(({ token, secret }): Leftover[] => [
-      ...(observed.apiTokens.includes(token)
-        ? [{ _tag: "ApiToken" as const, name: token }]
-        : []),
+      ...observed.apiTokens
+        .filter((name) => name === token || name.startsWith(`${token} `))
+        .map((name): Leftover => ({ _tag: "ApiToken", name })),
       ...(observed.secrets.includes(secret)
         ? [{ _tag: "RepositorySecret" as const, name: secret }]
         : []),
@@ -263,7 +263,7 @@ export const destroySteps = (inventory: Inventory): readonly string[] => [
   ...Option.toArray(inventory.ci).flatMap(({ stack, rows, token, secret }) =>
     rows.length > 0
       ? [
-          `alchemy destroy of ${stack} --stage ${inventory.stage}, which revokes the API token ${token} and deletes the repository secret ${secret}`,
+          `alchemy destroy of ${stack} --stage ${inventory.stage}, which revokes the API token ${token} and the S3 credential tokens named after it and deletes the repository secret ${secret}`,
         ]
       : [],
   ),

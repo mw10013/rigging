@@ -174,7 +174,12 @@ describe("leftovers", () => {
         customDomains: [
           { hostname: "bang.example.com", service: "bang-website-production" },
         ],
-        apiTokens: ["rigging baton staging", "rigging bang production"],
+        apiTokens: [
+          "rigging baton staging",
+          "rigging baton staging UPLOAD_S3",
+          "rigging bang production",
+          "rigging baton productionX",
+        ],
         secrets: ["RIGGING_STAGING", "OTHER"],
       }),
     ).toStrictEqual([]);
@@ -237,6 +242,17 @@ describe("leftovers", () => {
     );
   });
 
+  it("names an S3 credential token left, named after the deploy token", () => {
+    expect(
+      leftovers(inventory, {
+        ...nothing,
+        apiTokens: ["rigging baton production UPLOAD_S3"],
+      }),
+    ).toStrictEqual([
+      { _tag: "ApiToken", name: "rigging baton production UPLOAD_S3" },
+    ]);
+  });
+
   it("names a custom domain by hostname or by the Worker it serves", () => {
     expect(
       leftovers(inventory, {
@@ -257,7 +273,7 @@ describe("destroySteps", () => {
   it("destroys the app stack, then the CI stack, then checks", () => {
     expect(destroySteps(inventory)).toStrictEqual([
       "alchemy destroy --stage production, which deletes the 3 resources above and the stage's 4 state rows",
-      "alchemy destroy of baton-ci --stage production, which revokes the API token rigging baton production and deletes the repository secret RIGGING_PRODUCTION",
+      "alchemy destroy of baton-ci --stage production, which revokes the API token rigging baton production and the S3 credential tokens named after it and deletes the repository secret RIGGING_PRODUCTION",
       "check that no state row, Worker, D1, Durable Object namespace, custom domain, API token or repository secret above is left",
     ]);
   });

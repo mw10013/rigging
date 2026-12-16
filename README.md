@@ -86,6 +86,35 @@ branch and follows the run. Every write converges, so a rerun is safe. `up produ
 only with `--confirm production`, and `up --dry-run` plans the CI stack and prints what `up`
 would do.
 
+A Worker that talks to R2 over its S3 API, such as to presign uploads, needs S3 credentials, and
+the deploy token cannot mint them: Cloudflare refuses a token that another token minted any
+permission to manage tokens. So the CI stack mints them on `up`, from the laptop's credential.
+The app declares each one in its `package.json`: the variable, the access to the bucket's objects
+(`read`, `write` or `read-write`) and the bucket on each stage.
+
+```json
+{
+  "rigging": {
+    "s3Credentials": {
+      "UPLOAD_PROBE_S3": {
+        "access": "write",
+        "buckets": { "staging": "biz-staging-upload-probe" }
+      }
+    }
+  }
+}
+```
+
+For each variable with a bucket on the stage, the CI stack mints an account-owned API token,
+`rigging <app> <stage> <VARIABLE>`, that holds only that bucket's object permissions, and the
+secret holds the variable as the JSON of Alchemy's `S3CredentialsValue`: `endpoint`,
+`bucketName`, `region`, `accessKeyId` (the token's id) and `secretAccessKey` (the SHA-256 of its
+value). `deploy` masks the JSON and the secret access key, and passes the variable to
+`alchemy deploy`, where the app stack binds it as a Worker secret. A name is UPPER_SNAKE and
+starts with neither `CLOUDFLARE_` nor `RIGGING_`, and neither `.env.<stage>` nor
+`stacks/stage-env.ts` may hold it. A variable added or a bucket changed applies on the next `up`;
+until then `deploy` fails naming the variable.
+
 `up` needs these:
 
 - `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, with Account API Tokens Edit to mint the
@@ -108,7 +137,7 @@ destroys it.
 production included, with its D1 and Durable Object data. It prints the stage's inventory from
 Alchemy's state, by name only, and refuses while a `rigging-deploy.yml` run on the stage's
 branch is unfinished. It runs `alchemy destroy` on the app stack, then on `<app>-ci`, which
-revokes the token and deletes the repository secret. It fails naming any state row, Worker, D1,
+revokes the tokens and deletes the repository secret. It fails naming any state row, Worker, D1,
 Durable Object namespace, custom domain, API token or repository secret left. Each step starts
 from what is there now, so a rerun finishes a destroy that failed. `--dry-run` stops after
 printing what it would do. It needs neither `.env.<stage>` nor a checkout of the stage's branch.

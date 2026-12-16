@@ -21,7 +21,46 @@ export interface App {
    * globs for the deploy workflow. A push that changes only files these match does not deploy.
    */
   readonly deployPathsIgnore: readonly string[];
+  /**
+   * `package.json`'s `rigging.s3Credentials`, default `{}`: per variable, the R2 bucket of each
+   * deployed stage and the access to its objects. `rigging stage up` mints a token for each one
+   * the stage has a bucket for and puts its S3 credentials in the stage's repository secret.
+   */
+  readonly s3Credentials: Readonly<Record<string, S3Credential>>;
 }
+
+/** The object access an S3 credential grants on its bucket, in Alchemy's `S3CredentialsAccess` terms. */
+const S3CredentialAccess = Schema.Literals(["read", "write", "read-write"]);
+
+/** @see https://developers.cloudflare.com/r2/buckets/create-buckets/#bucket-level-operations */
+const BucketName = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u),
+);
+
+const S3Credential = Schema.Struct({
+  access: S3CredentialAccess,
+  buckets: Schema.Struct({
+    staging: Schema.optionalKey(BucketName),
+    production: Schema.optionalKey(BucketName),
+  }),
+});
+export type S3Credential = typeof S3Credential.Type;
+
+const S3_CREDENTIAL_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u;
+
+const RESERVED_PREFIX = /^(?:CLOUDFLARE|RIGGING)_/u;
+
+const S3Credentials = Schema.Record(Schema.String, S3Credential).check(
+  Schema.makeFilter((credentials) => {
+    const invalid = Object.keys(credentials).filter(
+      (name) => !S3_CREDENTIAL_NAME.test(name) || RESERVED_PREFIX.test(name),
+    );
+    return (
+      invalid.length === 0 ||
+      `rigging.s3Credentials names ${invalid.join(", ")}: a name is UPPER_SNAKE and starts with neither CLOUDFLARE_ nor RIGGING_`
+    );
+  }),
+);
 
 export class NoAppError extends Schema.TaggedError<NoAppError>()("NoAppError", {
   directory: Schema.String,
@@ -38,6 +77,7 @@ const decodeManifest = Schema.decodeUnknownSync(
       rigging: Schema.optionalKey(
         Schema.Struct({
           deployPathsIgnore: Schema.optionalKey(Schema.Array(Schema.String)),
+          s3Credentials: Schema.optionalKey(S3Credentials),
         }),
       ),
     }),
@@ -55,6 +95,7 @@ const decodeManifest = Schema.decodeUnknownSync(
  * `vp -C <app>` all start them in the app's directory.
  *
  * @throws {NoAppError} outside any app
+ * @throws a `SchemaError` when `package.json` holds an invalid `rigging` field
  */
 export const app = (directory: string = process.cwd()): App => {
   let candidate = path.resolve(directory);
@@ -66,6 +107,7 @@ export const app = (directory: string = process.cwd()): App => {
         root: candidate,
         name,
         deployPathsIgnore: rigging?.deployPathsIgnore ?? [],
+        s3Credentials: rigging?.s3Credentials ?? {},
       };
     }
     const parent = path.dirname(candidate);
