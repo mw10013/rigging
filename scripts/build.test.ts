@@ -222,6 +222,15 @@ describe("the built package", () => {
     ).toEqual([]);
   });
 
+  it("builds the CI stack beside the stage CLI, which hands alchemy its sibling's path", () => {
+    expect(manifest.exports["./cloudflare/ci-stack"]?.default).toBe(
+      "./dist/cloudflare/ci-stack.mjs",
+    );
+    expect(fs.existsSync(inOutput("dist/cloudflare/deployed-stage.mjs"))).toBe(
+      true,
+    );
+  });
+
   const alchemyOrPlaywright = (specifiers: Iterable<string>) =>
     [...specifiers].filter((specifier) =>
       /^(?:alchemy(?:\/|$)|@alchemy\.run\/|playwright(?:\/|$))/u.test(
@@ -258,10 +267,20 @@ describe("the package as an app installs it", () => {
     fs.cpSync(output, path.join(modules, "@mw10013/rigging"), {
       recursive: true,
     });
-    fs.symlinkSync(
-      fs.realpathSync(path.join(SOURCE, "../node_modules/effect")),
-      path.join(modules, "effect"),
-    );
+    for (const dependency of [
+      "effect",
+      "alchemy",
+      "@alchemy.run/cloudflare",
+      "@alchemy.run/github",
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(modules, dependency)), {
+        recursive: true,
+      });
+      fs.symlinkSync(
+        fs.realpathSync(path.join(SOURCE, "../node_modules", dependency)),
+        path.join(modules, dependency),
+      );
+    }
     fs.writeFileSync(
       path.join(consumer(), "package.json"),
       JSON.stringify({ name: "consumer", type: "module", private: true }),
@@ -311,6 +330,17 @@ console.log(typeof (await import(setup)).default);`;
         encoding: "utf8",
       }),
     ).toBe("function\n");
+  });
+
+  it("loads the CI stack from node_modules as a stack named for the app it runs in", () => {
+    const script = `const { default: stack } = await import("@mw10013/rigging/cloudflare/ci-stack");
+console.log(stack.stackName);`;
+    expect(
+      execFileSync("node", ["--input-type=module", "--eval", script], {
+        cwd: consumer(),
+        encoding: "utf8",
+      }),
+    ).toBe("consumer-ci\n");
   });
 
   it("refuses a module the package does not export", () => {

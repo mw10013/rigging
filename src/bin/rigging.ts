@@ -26,7 +26,7 @@ else {
       "",
       "  server   start, stop, status and logs of this app's local servers",
       "  local    this checkout's dev and e2e stages: start a server, destroy a stage (Cloudflare)",
-      "  stage    staging and production deploys on Workers Builds (Cloudflare)",
+      "  stage    staging and production deploys from GitHub Actions (Cloudflare)",
       "  logs     a deployed stage's Worker logs (Cloudflare)",
       "  refs     source of the project's dependencies and shared tools: path and list",
       "",
