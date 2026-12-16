@@ -23,7 +23,7 @@ export interface App {
   readonly deployPathsIgnore: readonly string[];
   /**
    * `package.json`'s `rigging.s3Credentials`, default `{}`: per variable, the R2 bucket of each
-   * deployed stage and the access to its objects. `rigging stage up` mints a token for each one
+   * deployed stage, in the default jurisdiction, and the access to its objects. `rigging stage up` mints a token for each one
    * the stage has a bucket for and puts its S3 credentials in the stage's repository secret.
    */
   readonly s3Credentials: Readonly<Record<string, S3Credential>>;

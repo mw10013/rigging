@@ -111,9 +111,11 @@ secret holds the variable as the JSON of Alchemy's `S3CredentialsValue`: `endpoi
 `bucketName`, `region`, `accessKeyId` (the token's id) and `secretAccessKey` (the SHA-256 of its
 value). `deploy` masks the JSON and the secret access key, and passes the variable to
 `alchemy deploy`, where the app stack binds it as a Worker secret. A name is UPPER_SNAKE and
-starts with neither `CLOUDFLARE_` nor `RIGGING_`, and neither `.env.<stage>` nor
+starts with none of `CLOUDFLARE_`, `RIGGING_` and `DEVKIT_`, and neither `.env.<stage>` nor
 `stacks/stage-env.ts` may hold it. A variable added or a bucket changed applies on the next `up`;
-until then `deploy` fails naming the variable.
+until then `deploy` fails naming the variable. Buckets are in the default jurisdiction only: an
+`eu` or `fedramp` bucket's credentials would name a resource that does not exist. A rerun of `up`
+keeps each token, so its credentials do not rotate; renaming the variable mints a new one.
 
 `up` needs these:
 

@@ -118,6 +118,28 @@ export const deployTokenPolicies = (
   );
 };
 
+/**
+ * The stage secret's dotenv: the stage's values, each S3 credential the CI stack minted as its
+ * variable, and the deploy token with its account. `rigging stage deploy` reads it back.
+ */
+export const stageSecretDotenv = ({
+  stageEnv,
+  s3Credentials,
+  apiToken,
+  accountId,
+}: {
+  readonly stageEnv: Record<string, string>;
+  readonly s3Credentials: readonly (readonly [string, string])[];
+  readonly apiToken: string;
+  readonly accountId: string;
+}) =>
+  serializeDotenv({
+    ...stageEnv,
+    ...Object.fromEntries(s3Credentials),
+    CLOUDFLARE_API_TOKEN: apiToken,
+    CLOUDFLARE_ACCOUNT_ID: accountId,
+  });
+
 const REPOSITORY = /^(?<owner>[^/\s]+)\/(?<name>[^/\s]+)$/u;
 
 export default Alchemy.Stack(
@@ -176,11 +198,11 @@ export default Alchemy.Stack(
         Output.map(([value, s3Credentials]) =>
           Redacted.make(
             Result.getOrThrowWith(
-              serializeDotenv({
-                ...stageEnv,
-                ...Object.fromEntries(s3Credentials),
-                CLOUDFLARE_API_TOKEN: Redacted.value(value),
-                CLOUDFLARE_ACCOUNT_ID: accountId,
+              stageSecretDotenv({
+                stageEnv,
+                s3Credentials,
+                apiToken: Redacted.value(value),
+                accountId,
               }),
               (names) => new Error(`no dotenv can hold ${names.join(", ")}`),
             ),

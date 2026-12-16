@@ -146,22 +146,21 @@ const loadStageFields = Effect.fn("DeployedStage.loadStageFields")(
  * Refuses a variable that `package.json`'s `rigging.s3Credentials` declares and the stage's fields
  * or `file` also hold: rigging mints its value, so neither may set it.
  */
-const requireNoS3CredentialClash = (
+const requireNoS3CredentialClash = Effect.fn(
+  "DeployedStage.requireNoS3CredentialClash",
+)(function* (
   fields: StageFields,
   file: Record.ReadonlyRecord<string, string>,
   source: string,
-) => {
+) {
   const clashing = Record.keys(app().s3Credentials).filter(
     (name) => Record.has(fields.fields, name) || Record.has(file, name),
   );
-  return clashing.length === 0
-    ? Effect.void
-    : Effect.fail(
-        new StageError({
-          message: `${source} or ${STAGE_ENV_MODULE} holds ${clashing.join(", ")}, which package.json's rigging.s3Credentials declares; rigging mints its value, so remove it from them`,
-        }),
-      );
-};
+  if (clashing.length > 0)
+    return yield* new StageError({
+      message: `${source} or ${STAGE_ENV_MODULE} holds ${clashing.join(", ")}, which package.json's rigging.s3Credentials declares; rigging mints its value, so remove it from them`,
+    });
+});
 
 const readStageFile = Effect.fn("DeployedStage.readStageFile")(function* (
   stage: Deployed,
