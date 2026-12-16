@@ -59,6 +59,13 @@ describe("deployTokenPolicies", () => {
       id: "959972745952452f8be2452be8cbb9f2",
     });
   });
+
+  it("lets a deploy mint account tokens, as Cloudflare.R2.S3Credentials does", () => {
+    const [account] = policies;
+    expect(account?.permissionGroups).toContainEqual({
+      id: "5bc3f8b21c554832afc660159ab75fa4",
+    });
+  });
 });
 
 describe("the CI stack module", () => {

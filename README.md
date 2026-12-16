@@ -81,14 +81,16 @@ secret is a dotenv that holds `.env.<stage>`, `CLOUDFLARE_API_TOKEN` and `CLOUDF
 `rigging stage up <stage>` writes it from a laptop. It deploys the CI stack `<app>-ci`, which
 rigging ships in `src/cloudflare/ci-stack.ts`, so an app holds no stack file for it. The CI stack
 mints an account-owned API token, `rigging <app> <stage>`, with the permissions in
-`DEPLOY_TOKEN_GRANTS`, and writes the secret. `up` then dispatches the workflow on the stage's
+`DEPLOY_TOKEN_GRANTS`, and writes the secret. Those include Account API Tokens Write, so a deploy
+can mint the bucket-scoped token behind `Cloudflare.R2.S3Credentials`; the token can therefore
+mint a token with any permission in the account. `up` then dispatches the workflow on the stage's
 branch and follows the run. Every write converges, so a rerun is safe. `up production` writes
 only with `--confirm production`, and `up --dry-run` plans the CI stack and prints what `up`
 would do.
 
 `up` needs these:
 
-- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, with Account API Tokens Edit to mint the
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, with Account API Tokens Write (the dashboard's Edit) to mint the
   account token.
 - A GitHub token with the `repo` scope, from `GITHUB_TOKEN`, `GITHUB_ACCESS_TOKEN` or
   `gh auth token`.
