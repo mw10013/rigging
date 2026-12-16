@@ -112,6 +112,7 @@ describe("app", () => {
         "_UPLOAD",
         "CLOUDFLARE_S3",
         "RIGGING_S3",
+        "DEVKIT_STAGE_RUN",
       ]) {
         const read = appWith({
           s3Credentials: {

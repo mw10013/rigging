@@ -48,7 +48,7 @@ export type S3Credential = typeof S3Credential.Type;
 
 const S3_CREDENTIAL_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u;
 
-const RESERVED_PREFIX = /^(?:CLOUDFLARE|RIGGING)_/u;
+const RESERVED_PREFIX = /^(?:CLOUDFLARE|RIGGING|DEVKIT)_/u;
 
 const S3Credentials = Schema.Record(Schema.String, S3Credential).check(
   Schema.makeFilter((credentials) => {
@@ -57,7 +57,7 @@ const S3Credentials = Schema.Record(Schema.String, S3Credential).check(
     );
     return (
       invalid.length === 0 ||
-      `rigging.s3Credentials names ${invalid.join(", ")}: a name is UPPER_SNAKE and starts with neither CLOUDFLARE_ nor RIGGING_`
+      `rigging.s3Credentials names ${invalid.join(", ")}: a name is UPPER_SNAKE and starts with none of CLOUDFLARE_, RIGGING_ and DEVKIT_`
     );
   }),
 );
