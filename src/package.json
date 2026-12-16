@@ -35,6 +35,7 @@
   },
   "peerDependencies": {
     "@alchemy.run/cloudflare": ">=2.0.0-beta.85 <3",
+    "@alchemy.run/github": ">=2.0.0-beta.85 <3",
     "@effect/platform-node": "^4.2.0",
     "@vitest/browser-playwright": "^5.0.5",
     "alchemy": ">=2.0.0-beta.85 <3",
@@ -45,6 +46,9 @@
   },
   "peerDependenciesMeta": {
     "@alchemy.run/cloudflare": {
+      "optional": true
+    },
+    "@alchemy.run/github": {
       "optional": true
     },
     "@effect/platform-node": {
