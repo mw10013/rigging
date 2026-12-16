@@ -19,7 +19,8 @@ rigging server status|stop|logs <name>        # logs [--run <id>] [-n N] [-f] [-
 rigging server port                           # port=$(rigging server port)
 rigging local start <dev|e2e> -- <command...> # Cloudflare: the server on this checkout's stage
 rigging local destroy <dev|e2e>               # Cloudflare: stop the server, destroy the stage
-rigging stage up|check|wait <stage>           # Cloudflare: Workers Builds deploys
+rigging stage workflow                        # Cloudflare: write the GitHub Actions deploy workflow
+rigging stage up|check|wait <stage>           # Cloudflare: GitHub Actions deploys staging and production
 rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stage down
 rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
 rigging refs path <name>                      # the source folder of a dependency or tool, at the version in use
@@ -58,41 +59,61 @@ needs no `--stage`. `destroy` stops the server and runs `alchemy destroy --stage
 it succeeds when nothing is left to destroy, so it is safe to rerun. `test` stages belong to the
 integ files, which deploy and destroy their own.
 
-`rigging stage up` gives each deployed stage's Workers Builds configuration one canonical shape,
-and `check` reports any drift from it. Builds watches every path. An app whose repository holds
-files that never change its Worker lists them in its `package.json`, and a push that changes
-only those files does not build either stage:
+GitHub Actions deploys an app's `staging` and `production` stages. A push to `main` deploys
+staging, and a push to `production` deploys production. `rigging stage workflow` writes the
+workflow, `.github/workflows/rigging-deploy.yml`, which runs `rigging stage deploy <stage>` on
+the push. Commit the file and push it to `main` and `production`. GitHub dispatches a workflow
+only when `main` holds it.
+
+An app whose repository holds files that never change its Worker lists them in its
+`package.json`, in the glob syntax of GitHub's `paths-ignore`. A push that changes only those
+files deploys neither stage:
 
 ```json
-{ "rigging": { "buildPathExcludes": ["main.journal", "years/*"] } }
+{ "rigging": { "deployPathsIgnore": ["main.journal", "years/**"] } }
 ```
 
-A rule is a path, with `*` only at its start or end. Builds still builds a push of no files, or
-of 3000 or more files or 20 or more commits. A changed list applies at the next `up`.
+A changed list applies once you rerun `workflow` and push the file. `check` reports a workflow
+file that differs from the one `workflow` writes.
 
-Both stages of an app deploy with one build token, `rigging <app>`. `up` makes it and keeps it
-current, and never uses the account's other tokens. Its permissions are `buildTokenGrants` in
-`src/cloudflare/deployed-stage.ts`.
+Each stage deploys from its own repository secret, `RIGGING_STAGING` or `RIGGING_PRODUCTION`. The
+secret is a dotenv that holds `.env.<stage>`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+`rigging stage up <stage>` writes it from a laptop. It deploys the CI stack `<app>-ci`, which
+rigging ships in `src/cloudflare/ci-stack.ts`, so an app holds no stack file for it. The CI stack
+mints an account-owned API token, `rigging <app> <stage>`, with the permissions in
+`DEPLOY_TOKEN_GRANTS`, and writes the secret. `up` then dispatches the workflow on the stage's
+branch and follows the run. Every write converges, so a rerun is safe. `up production` writes
+only with `--confirm production`, and `up --dry-run` plans the CI stack and prints what `up`
+would do.
 
-- No token: `up` mints a user API token and registers it with Builds. It first deletes a dead
-  Builds record and any API token of that name, so a run that stopped halfway converges.
-- Different permissions: `up` updates the API token in place. The token keeps its id and secret.
+`up` needs these:
 
-Only these two writes need User API Tokens Edit on `CLOUDFLARE_API_TOKEN`. `up` settles the token
-before it deploys anything. `up --dry-run` prints the token change, and `check` reports a missing
-token or different permissions. Builds accepts only a user API token, so the token belongs to the
-user who runs `up`. A team's builds break when that user leaves the account.
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, with Account API Tokens Edit to mint the
+  account token.
+- A GitHub token with the `repo` scope, from `GITHUB_TOKEN`, `GITHUB_ACCESS_TOKEN` or
+  `gh auth token`.
+- The optional peer `@alchemy.run/github` in the app's `devDependencies`.
+- An `origin` remote on GitHub, and the workflow file on `origin`'s `main` and stage branch.
+
+`rigging stage check <stage>` is read only. It reports a missing or changed workflow file, a CI
+stack that differs from `.env.<stage>` or rigging's token, an app plan that fails, and a latest
+deploy run that failed. `rigging stage wait <stage>` waits for the deploy run of the stage
+branch's head on `origin`, prints its id if it succeeded and fails otherwise.
+
+The state store admits a run on a deployed stage only from `rigging stage`. An app stack
+deploys only in GitHub Actions on the stage's branch, and only `destroy`, or `reset` on staging,
+destroys it.
 
 `rigging stage destroy <stage> --confirm <app>-website-<stage>` retires a deployed stage,
-production included, with its D1 and Durable Object data. It is the only command that destroys
-production: the state store refuses `alchemy destroy` on a deployed stage unless `destroy` (or
-`reset`, on staging) runs it. It prints the stage's inventory from Alchemy's state, by name only,
-and refuses while a build of the Website runs. It then deletes the Website's build configuration,
-runs `alchemy destroy`, and fails naming any state row, Worker, D1, Durable Object namespace,
-build configuration or custom domain left. Each step starts from what is there now, so a rerun
-finishes a destroy that failed. `--dry-run` stops after printing what it would do. It needs
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and neither `.env.<stage>` nor a checkout of
-the stage's branch. `reset staging` runs the same steps, then `up`.
+production included, with its D1 and Durable Object data. It prints the stage's inventory from
+Alchemy's state, by name only, and refuses while a `rigging-deploy.yml` run on the stage's
+branch is unfinished. It runs `alchemy destroy` on the app stack, then on `<app>-ci`, which
+revokes the token and deletes the repository secret. It fails naming any state row, Worker, D1,
+Durable Object namespace, custom domain, API token or repository secret left. Each step starts
+from what is there now, so a rerun finishes a destroy that failed. `--dry-run` stops after
+printing what it would do. It needs neither `.env.<stage>` nor a checkout of the stage's branch.
+`rigging stage reset staging --confirm staging` destroys the app stack only, keeps the token and
+the secret, then dispatches the workflow on `main` and follows the run.
 
 ## `rigging refs`
 
