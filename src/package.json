@@ -27,6 +27,7 @@
     "./core/lint/conventions": "./core/lint/conventions.ts",
     "./cloudflare/stage": "./cloudflare/stage.ts",
     "./cloudflare/deployed-stack": "./cloudflare/deployed-stack.ts",
+    "./cloudflare/ci-stack": "./cloudflare/ci-stack.ts",
     "./cloudflare/test": "./cloudflare/test.ts",
     "./cloudflare/integ-setup": "./cloudflare/integ-setup.ts"
   },
