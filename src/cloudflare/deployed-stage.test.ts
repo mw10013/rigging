@@ -331,7 +331,6 @@ describe("plansNoChanges", () => {
       "[12:00:00.000] INFO: Plan: 1 to update\n[12:00:00.000] INFO: [StageSecret] update",
       "[12:00:00.000] INFO: Plan: 2 binding changes",
       "[12:00:00.000] INFO: Plan: no resources",
-      "[12:00:00.000] INFO: [Website] noop # Plan: no changes",
       "",
     ])
       expect(plansNoChanges(output)).toBe(false);

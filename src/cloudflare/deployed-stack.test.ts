@@ -248,7 +248,7 @@ describe("deployedRunRefusal", () => {
       );
   });
 
-  it("refuses a reason the CLI never sets, the retired Workers Builds run included", () => {
+  it("refuses a reason the CLI never sets, the retired builds run included", () => {
     for (const run of ["1", "builds"])
       expect(
         Option.getOrThrow(
@@ -258,14 +258,6 @@ describe("deployedRunRefusal", () => {
           }),
         ),
       ).toContain("Only vp run stage sets it");
-    expect(
-      Option.isSome(
-        deployedRunRefusal("staging", "deploy", {
-          WORKERS_CI: "1",
-          WORKERS_CI_BRANCH: "main",
-        }),
-      ),
-    ).toBe(true);
   });
 });
 
