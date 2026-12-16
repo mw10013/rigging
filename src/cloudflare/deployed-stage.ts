@@ -1,6 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseEnv, stripVTControlCharacters } from "node:util";
+import { stripVTControlCharacters } from "node:util";
 
 import * as Array from "effect/Array";
 import * as Argument from "effect/cli/Argument";
@@ -13,7 +13,6 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
-import * as Function from "effect/Function";
 import * as HashSet from "effect/HashSet";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -26,7 +25,6 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Record from "effect/Record";
 import * as Redacted from "effect/Redacted";
-import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
@@ -39,6 +37,7 @@ import {
   type StageFieldEnv,
   type StageFields,
 } from "./deployed-stack.ts";
+import { parseDotenv } from "./dotenv.ts";
 import {
   branchOf,
   Deployed,
@@ -324,12 +323,6 @@ const loadStageFields = Effect.fn("DeployedStage.loadStageFields")(
     return fields as StageFields;
   },
 );
-
-const parseDotenv = (text: string): Record.ReadonlyRecord<string, string> =>
-  Record.filterMap(
-    parseEnv(text),
-    Result.liftPredicate(Predicate.isNotUndefined, Function.constVoid),
-  );
 
 const readStageFile = Effect.fn("DeployedStage.readStageFile")(function* (
   stage: Deployed,
