@@ -3,11 +3,11 @@
  * the `secrets` policy, and the check that the stage's environment holds every field the app
  * declares ({@link requireStageEnv}).
  *
- * A deployed stage's values are its Workers Builds configuration's variables, which
- * `vp run stage up` syncs from `.env.<stage>` and Builds puts in the deploy's environment.
+ * A deployed stage's values reach the deploy in its environment: `rigging stage deploy` parses
+ * them from `RIGGING_STAGE_ENV` in GitHub Actions.
  *
- * {@link stageState} admits a run on a deployed stage only from Workers Builds on the stage's
- * branch or from the `stage` CLI, and only the Alchemy command that run is for
+ * {@link stageState} admits a run on a deployed stage only from the `stage` CLI, a deploy only
+ * in GitHub Actions on the stage's branch, and only the Alchemy command that run is for
  * ({@link deployedRunRefusal}). Alchemy builds the state store on every command that addresses a
  * stage, `destroy` included, which never runs the stack's program; so a hand-run
  * `alchemy deploy`, `plan` or `destroy --stage production` dies before it reads state.
@@ -93,10 +93,11 @@ export const stageProviders: ReturnType<typeof Cloudflare.providers> =
 
 /**
  * The `secrets` option of every app stack. A per-developer stage reads `.env`, then the shell. A
- * {@link Deployed} stage reads no file: Workers Builds puts its configuration's variables in the
+ * {@link Deployed} stage reads no file: `rigging stage deploy` puts the stage's values in the
  * shell. Its list is empty rather than `ProcessEnv({ disabled: true })` because Alchemy appends
  * the shell to any list that does not name it, and the providers are built under the same
- * configuration, so the shell is where Workers Builds hands the deploy its Cloudflare credentials.
+ * configuration, so the shell is where `rigging stage deploy` hands the deploy its Cloudflare
+ * credentials.
  *
  * Declaring `secrets` also makes `--env-file` a hard error, so no flag can bring a file back.
  */
@@ -110,13 +111,13 @@ export const deployedSecrets: Alchemy.StackSecrets = ({ stage }) =>
  */
 export interface DeployedRunEnv {
   readonly [name: string]: string | undefined;
-  readonly WORKERS_CI?: string | undefined;
-  readonly WORKERS_CI_BRANCH?: string | undefined;
+  readonly GITHUB_ACTIONS?: string | undefined;
+  readonly GITHUB_REF_NAME?: string | undefined;
   readonly [STAGE_RUN]?: string | undefined;
 }
 
 /** Alchemy's CLI commands, as its `src/Cli/main.ts` lists them. */
-const AlchemyCommand = Schema.Literals([
+export const AlchemyCommand = Schema.Literals([
   "provider",
   "deploy",
   "dev",
@@ -140,20 +141,52 @@ export const alchemyCommandOf = (
   argv: readonly string[],
 ): AlchemyCommand | undefined => argv.slice(2).find(Schema.is(AlchemyCommand));
 
-type DeployedRun = "builds" | StageRun;
+const inGitHubActionsOnBranch = (
+  stage: Deployed,
+  env: DeployedRunEnv,
+): Option.Option<string> => {
+  const branch = branchOf(stage);
+  if (env.GITHUB_ACTIONS === "true" && env.GITHUB_REF_NAME === branch)
+    return Option.none();
+  const where =
+    env.GITHUB_ACTIONS === "true"
+      ? `GitHub Actions on ${env.GITHUB_REF_NAME ?? "(no ref)"}`
+      : "outside GitHub Actions";
+  return Option.some(
+    `${stage} deploys only from GitHub Actions on ${branch}, not ${where}: push to ${branch} to deploy it`,
+  );
+};
+
+const anywhere = (): Option.Option<string> => Option.none();
 
 const permits: Record.ReadonlyRecord<
-  DeployedRun,
+  StageRun,
   {
     readonly commands: readonly AlchemyCommand[];
     readonly stages: readonly Deployed[];
+    readonly origin: (
+      stage: Deployed,
+      env: DeployedRunEnv,
+    ) => Option.Option<string>;
   }
 > = {
-  builds: { commands: ["deploy"], stages: Deployed.literals },
-  check: { commands: ["plan"], stages: Deployed.literals },
-  destroy: { commands: ["destroy"], stages: Deployed.literals },
-  reset: { commands: ["destroy"], stages: ResettableDeployed.literals },
-  up: { commands: ["deploy"], stages: Deployed.literals },
+  check: { commands: ["plan"], stages: Deployed.literals, origin: anywhere },
+  deploy: {
+    commands: ["deploy"],
+    stages: Deployed.literals,
+    origin: inGitHubActionsOnBranch,
+  },
+  destroy: {
+    commands: ["destroy"],
+    stages: Deployed.literals,
+    origin: anywhere,
+  },
+  reset: {
+    commands: ["destroy"],
+    stages: ResettableDeployed.literals,
+    origin: anywhere,
+  },
+  up: { commands: ["deploy"], stages: Deployed.literals, origin: anywhere },
 };
 
 const isStageRun = Schema.is(StageRun);
@@ -162,10 +195,10 @@ const ONLY_STAGE_DESTROYS =
   "only vp run stage destroy (or reset for staging) destroys a deployed stage";
 
 /**
- * Why Alchemy must not run `command` on `stage` here, or `None`. Workers Builds deploys the stage
- * from its branch; the `stage` CLI names its reason in {@link STAGE_RUN}; each may run only what
- * {@link permits} gives it. Anywhere else a deploy would ship whatever the checkout holds, not
- * what the branch holds (`up` deploys only from a clean checkout at the branch), and a destroy
+ * Why Alchemy must not run `command` on `stage` here, or `None`. The `stage` CLI names its reason
+ * in {@link STAGE_RUN}; each reason may run only the commands and stages {@link permits} gives it,
+ * and only from its `origin`: a `deploy` only in GitHub Actions on the stage's branch. Anywhere
+ * else a deploy would ship whatever the checkout holds, not what the branch holds, and a destroy
  * would delete the stage's data.
  */
 export const deployedRunRefusal = (
@@ -173,39 +206,27 @@ export const deployedRunRefusal = (
   command: AlchemyCommand | undefined,
   env: DeployedRunEnv,
 ): Option.Option<string> => {
-  const branch = branchOf(stage);
-  const reason = env[STAGE_RUN];
-  if (reason !== undefined && !isStageRun(reason))
-    return Option.some(
-      `${STAGE_RUN} is "${reason}", not one of ${StageRun.literals.join(", ")}. Only vp run stage sets it; unset it`,
-    );
-  if (
-    reason === undefined &&
-    env.WORKERS_CI === "1" &&
-    env.WORKERS_CI_BRANCH !== branch
-  )
-    return Option.some(
-      `${stage} deploys from branch ${branch}, not ${env.WORKERS_CI_BRANCH ?? "(none)"}. Point the build configuration at ${branch} with vp run stage up ${stage}`,
-    );
-  const run: DeployedRun | undefined =
-    reason ?? (env.WORKERS_CI === "1" ? "builds" : undefined);
+  const run = env[STAGE_RUN];
   if (run === undefined)
     return Option.some(
       command === "destroy"
         ? `${stage} is not destroyed by hand: ${ONLY_STAGE_DESTROYS}`
-        : `${stage} runs only in Workers Builds: push to ${branch} to deploy it. Plan it with vp run stage check ${stage}`,
+        : `${stage} deploys from GitHub Actions on push to ${branchOf(stage)}. Plan it with vp run stage check ${stage}`,
+    );
+  if (!isStageRun(run))
+    return Option.some(
+      `${STAGE_RUN} is "${run}", not one of ${StageRun.literals.join(", ")}. Only vp run stage sets it; unset it`,
     );
   const permit = permits[run];
   if (
-    command !== undefined &&
-    permit.commands.includes(command) &&
-    permit.stages.includes(stage)
+    command === undefined ||
+    !permit.commands.includes(command) ||
+    !permit.stages.includes(stage)
   )
-    return Option.none();
-  const who = run === "builds" ? "Workers Builds" : `vp run stage ${run}`;
-  return Option.some(
-    `${who} runs alchemy ${permit.commands.join(" or ")} on ${permit.stages.join(" or ")}, not alchemy ${command ?? "(no command)"} on ${stage}${command === "destroy" ? `: ${ONLY_STAGE_DESTROYS}` : ""}`,
-  );
+    return Option.some(
+      `vp run stage ${run} runs alchemy ${permit.commands.join(" or ")} on ${permit.stages.join(" or ")}, not alchemy ${command ?? "(no command)"} on ${stage}${command === "destroy" ? `: ${ONLY_STAGE_DESTROYS}` : ""}`,
+    );
+  return permit.origin(stage, env);
 };
 
 export class DeployedRunRefusedError extends Schema.TaggedError<DeployedRunRefusedError>()(
@@ -309,7 +330,7 @@ export class StageEnvMissingError extends Schema.TaggedError<StageEnvMissingErro
 
 /**
  * The app stack's first step. On a {@link Deployed} stage it dies unless the environment holds
- * every required one of `fields` and each optional one it holds is valid, so a Builds deploy
+ * every required one of `fields` and each optional one it holds is valid, so a deploy
  * missing a configuration variable fails instead of binding nothing where a Worker reads `Config.option`.
  *
  * @example

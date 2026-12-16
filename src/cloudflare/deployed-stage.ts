@@ -325,6 +325,12 @@ const loadStageFields = Effect.fn("DeployedStage.loadStageFields")(
   },
 );
 
+const parseDotenv = (text: string): Record.ReadonlyRecord<string, string> =>
+  Record.filterMap(
+    parseEnv(text),
+    Result.liftPredicate(Predicate.isNotUndefined, Function.constVoid),
+  );
+
 const readStageFile = Effect.fn("DeployedStage.readStageFile")(function* (
   stage: Deployed,
 ) {
@@ -338,11 +344,7 @@ const readStageFile = Effect.fn("DeployedStage.readStageFile")(function* (
           new StageError({ message: `cannot read ${name} at ${app().root}` }),
       ),
     );
-  const file = Record.filterMap(
-    parseEnv(text),
-    Result.liftPredicate(Predicate.isNotUndefined, Function.constVoid),
-  );
-  return yield* stageVariables(fields, file, name);
+  return yield* stageVariables(fields, parseDotenv(text), name);
 });
 
 const findTag = Effect.fn("DeployedStage.findTag")(function* (name: string) {
@@ -933,7 +935,11 @@ export const ensureWebsite = Effect.fn("DeployedStage.ensureWebsite")(
     const tag = yield* findTag(websiteOf(stage));
     if (Option.isSome(tag)) return tag.value;
     yield* requireBranchCheckout(stage);
-    yield* alchemy(["deploy", "--stage", stage, "--yes"], "up", variables);
+    yield* alchemy(
+      ["deploy", "--stage", stage, "--yes"],
+      "up",
+      valuesOf(variables),
+    );
     const deployed = yield* findTag(websiteOf(stage));
     if (Option.isNone(deployed))
       return yield* new StageError({
@@ -1105,18 +1111,21 @@ export const up = Effect.fn("DeployedStage.up")(function* (
   yield* Console.log(`${stage}: up`);
 });
 
-const alchemyEnv = (variables: readonly StageVariable[], run: StageRun) => ({
-  ...Record.fromIterableWith(variables, ({ name, value }) => [
+const valuesOf = (variables: readonly StageVariable[]) =>
+  Record.fromIterableWith(variables, ({ name, value }) => [
     name,
     Redacted.value(value),
-  ]),
-  [STAGE_RUN]: run,
-});
+  ]);
+
+const alchemyEnv = (
+  values: Record.ReadonlyRecord<string, string>,
+  run: StageRun,
+) => ({ ...values, [STAGE_RUN]: run });
 
 const alchemy = Effect.fn("DeployedStage.alchemy")(function* (
   args: readonly string[],
   run: StageRun,
-  variables: readonly StageVariable[] = [],
+  values: Record.ReadonlyRecord<string, string> = {},
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const exitCode = yield* spawner
@@ -1126,7 +1135,7 @@ const alchemy = Effect.fn("DeployedStage.alchemy")(function* (
         stdin: "ignore",
         stdout: "inherit",
         stderr: "inherit",
-        env: alchemyEnv(variables, run),
+        env: alchemyEnv(values, run),
         extendEnv: true,
       }),
     )
@@ -1137,6 +1146,43 @@ const alchemy = Effect.fn("DeployedStage.alchemy")(function* (
     return yield* new StageError({
       message: `alchemy ${args.join(" ")} exited ${String(exitCode)}`,
     });
+});
+
+const STAGE_ENV = "RIGGING_STAGE_ENV";
+
+const escapeCommandData = (value: string) =>
+  value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+
+/**
+ * GitHub Actions' `add-mask` command for each value, then for each line of a multi-line one: the
+ * runner masks the log line by line. Escaped as `@actions/core` escapes command data.
+ */
+const maskCommands = (
+  values: Record.ReadonlyRecord<string, string>,
+): readonly string[] =>
+  Array.dedupe(
+    Object.values(values).flatMap((value) => [value, ...value.split(/\r?\n/u)]),
+  )
+    .filter((value) => value !== "")
+    .map((value) => `::add-mask::${escapeCommandData(value)}`);
+
+/**
+ * The CI entry point: deploys `stage` with the dotenv in {@link STAGE_ENV}, its values masked in
+ * the log before anything else prints. The guard admits it only in GitHub Actions on the stage's
+ * branch.
+ */
+export const deploy = Effect.fn("DeployedStage.deploy")(function* (
+  stage: Deployed,
+) {
+  const values = parseDotenv(
+    yield* Config.String(STAGE_ENV).pipe(Config.withDefault(""), Effect.orDie),
+  );
+  if (Record.isEmptyRecord(values))
+    return yield* new StageError({
+      message: `${STAGE_ENV} is unset or holds no variables; it holds ${stage}'s dotenv, which the workflow passes from the repository secret`,
+    });
+  yield* Console.log(maskCommands(values).join("\n"));
+  yield* alchemy(["deploy", "--stage", stage, "--yes"], "deploy", values);
 });
 
 /**
@@ -1161,7 +1207,7 @@ const plan = Effect.fn("DeployedStage.plan")(function* (
     ChildProcess.make("alchemy", ["plan", "--stage", stage], {
       cwd: app().root,
       stdin: "ignore",
-      env: { ...alchemyEnv(variables, "check"), NO_COLOR: "1" },
+      env: { ...alchemyEnv(valuesOf(variables), "check"), NO_COLOR: "1" },
       extendEnv: true,
     }),
   ).pipe(Effect.mapError(failed));
@@ -1501,6 +1547,16 @@ const waitCommand = Command.make(
   ),
 );
 
+const deployCommand = Command.make(
+  "deploy",
+  { stage: stageArgument },
+  ({ stage }) => deploy(stage).pipe(Effect.mapError(toUserError)),
+).pipe(
+  Command.withDescription(
+    `CI only: deploy the stage with the dotenv in ${STAGE_ENV}, masking each value in the log first. Runs only in GitHub Actions on the stage's branch.`,
+  ),
+);
+
 const resetCommand = Command.make(
   "reset",
   {
@@ -1560,10 +1616,11 @@ const destroyCommand = Command.make(
 
 export const command = Command.make("stage").pipe(
   Command.withDescription(
-    "Set up, check, wait on, reset and destroy staging and production's Workers Builds deploys.",
+    "Set up, deploy, check, wait on, reset and destroy staging and production.",
   ),
   Command.withSubcommands([
     upCommand,
+    deployCommand,
     checkCommand,
     waitCommand,
     resetCommand,

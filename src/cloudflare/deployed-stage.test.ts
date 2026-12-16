@@ -15,8 +15,11 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import {
   afterEach,
@@ -37,6 +40,7 @@ import {
   buildTokenPlan,
   canonicalBuild,
   check,
+  deploy,
   destroy,
   ensureWebsite,
   readBuildConfig,
@@ -1471,4 +1475,126 @@ describe("destroy", () => {
         expect(read("alchemy.args")).toBe("");
       }),
   );
+});
+
+describe("deploy", () => {
+  interface Spawned {
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly env: Record<string, unknown>;
+  }
+  const run = (env: Record<string, string>, exitCode = 0) => {
+    const events: (string | Spawned)[] = [];
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.sync(() => {
+        if (command._tag === "StandardCommand")
+          events.push({
+            command: command.command,
+            args: command.args.map(String),
+            env: { ...command.options.env },
+          });
+        const code = ChildProcessSpawner.ExitCode(exitCode);
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Effect.succeed(code),
+          exitStatus: Effect.succeed({ _tag: "Exited", code }),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          stdin: Sink.drain,
+          stdout: Stream.empty,
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          unref: Effect.succeed(Effect.void),
+        });
+      }),
+    );
+    const exit = Effect.runPromiseExit(
+      deploy("staging").pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
+        Effect.provideService(Console.Console, {
+          ...console,
+          log: (line: string) => events.push(line),
+          error: (line: string) => events.push(line),
+        }),
+      ),
+    );
+    return exit.then((result) => ({ result, events }));
+  };
+
+  const DOTENV = [
+    `API_KEY=key`,
+    `API_SECRET=${SECRET}`,
+    `EMPTY=`,
+    `CLOUDFLARE_API_TOKEN=cf-token`,
+    `CLOUDFLARE_ACCOUNT_ID=account-1`,
+    `PEM="-----BEGIN-----\nabc%def\n-----END-----"`,
+  ].join("\n");
+
+  it("masks every value before anything else prints, then deploys with the dotenv's values and the deploy run", async () => {
+    const { result, events } = await run({ RIGGING_STAGE_ENV: DOTENV });
+    expect(Exit.isSuccess(result)).toBe(true);
+    const [masks, spawned, ...rest] = events;
+    expect(
+      typeof masks === "string" && masks.split("\n").toSorted(),
+    ).toStrictEqual(
+      [
+        "::add-mask::key",
+        `::add-mask::${SECRET}`,
+        "::add-mask::cf-token",
+        "::add-mask::account-1",
+        "::add-mask::-----BEGIN-----%0Aabc%25def%0A-----END-----",
+        "::add-mask::-----BEGIN-----",
+        "::add-mask::abc%25def",
+        "::add-mask::-----END-----",
+      ].toSorted(),
+    );
+    expect(spawned).toStrictEqual({
+      command: "alchemy",
+      args: ["deploy", "--stage", "staging", "--yes"],
+      env: {
+        API_KEY: "key",
+        API_SECRET: SECRET,
+        EMPTY: "",
+        CLOUDFLARE_API_TOKEN: "cf-token",
+        CLOUDFLARE_ACCOUNT_ID: "account-1",
+        PEM: "-----BEGIN-----\nabc%def\n-----END-----",
+        DEVKIT_STAGE_RUN: "deploy",
+      },
+    });
+    expect(rest).toStrictEqual([]);
+  });
+
+  it("keeps the deploy run when the dotenv sets the run variable itself", async () => {
+    const { events } = await run({
+      RIGGING_STAGE_ENV: "API_KEY=key\nDEVKIT_STAGE_RUN=destroy",
+    });
+    expect(events.at(-1)).toMatchObject({
+      env: { DEVKIT_STAGE_RUN: "deploy" },
+    });
+  });
+
+  it("fails naming the variable, printing and spawning nothing, when it is unset, empty or holds no variables", async () => {
+    for (const env of [
+      {} as Record<string, string>,
+      { RIGGING_STAGE_ENV: "" },
+      { RIGGING_STAGE_ENV: "# comment only\n" },
+    ]) {
+      const { result, events } = await run(env);
+      expect(failureOf(result)).toContain(
+        "RIGGING_STAGE_ENV is unset or holds no variables",
+      );
+      expect(events).toStrictEqual([]);
+    }
+  });
+
+  it("fails when alchemy deploy exits non-zero, after masking", async () => {
+    const { result, events } = await run({ RIGGING_STAGE_ENV: DOTENV }, 1);
+    expect(failureOf(result)).toContain(
+      "alchemy deploy --stage staging --yes exited 1",
+    );
+    expect(events[0]).toContain(`::add-mask::${SECRET}`);
+  });
 });
