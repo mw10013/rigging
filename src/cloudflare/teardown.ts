@@ -97,7 +97,6 @@ export const resourceOf = (row: typeof StateRow.Type): Resource =>
           (row.kind === "action" ? "Alchemy.Action" : "unknown"),
       };
 
-/** The CI stack's part of a stage: its state rows, its deploy token and its repository secret. */
 export interface CiInventory {
   readonly stack: string;
   readonly rows: readonly string[];
@@ -111,9 +110,7 @@ export interface Inventory {
   readonly resources: readonly Resource[];
   /** The account's namespaces whose script is one of the inventory's Workers. */
   readonly durableObjectNamespaces: readonly string[];
-  /** The stage's Website Worker while Cloudflare holds it, whether or not the state does. */
   readonly website: Option.Option<string>;
-  /** `None` when the CI stack stays, as on a reset. */
   readonly ci: Option.Option<CiInventory>;
 }
 
@@ -136,9 +133,7 @@ export interface Observed {
   readonly databases: readonly string[];
   readonly durableObjectNamespaces: readonly DurableObjectNamespace[];
   readonly customDomains: readonly CustomDomain[];
-  /** The names of the account's API tokens. */
   readonly apiTokens: readonly string[];
-  /** The names of the repository's Actions secrets. */
   readonly secrets: readonly string[];
 }
 

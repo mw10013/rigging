@@ -183,7 +183,6 @@ const git = (args: readonly string[]) =>
     Effect.mapError((error) => new StageError({ message: error.message })),
   );
 
-/** origin's GitHub repository as `owner/name`. */
 const githubRepo = Effect.fn("DeployedStage.githubRepo")(function* () {
   const url = yield* git(["remote", "get-url", "origin"]);
   const match = /github\.com[:/](?<repo>[^/]+\/.+?)(?:\.git)?$/u.exec(url);
@@ -420,7 +419,6 @@ const dispatch = Effect.fn("DeployedStage.dispatch")(function* (
   );
 });
 
-/** Waits for the deploy run of the commit at the head of the stage's branch on origin. */
 export const wait = Effect.fn("DeployedStage.wait")(function* (
   stage: Deployed,
 ) {
@@ -444,10 +442,7 @@ export const wait = Effect.fn("DeployedStage.wait")(function* (
   yield* Console.log(String(run.databaseId));
 });
 
-/**
- * Why origin's stage branch or main lacks rigging's workflow, or `None`. GitHub dispatches only a
- * workflow that the default branch, main, holds.
- */
+/** GitHub dispatches only a workflow that the default branch, main, holds. */
 const workflowProblem = Effect.fn("DeployedStage.workflowProblem")(function* (
   stage: Deployed,
 ) {
@@ -505,7 +500,6 @@ const CI_STACK = path.join(
   `ci-stack${path.extname(import.meta.filename)}`,
 );
 
-/** The arguments and environment that deploy or plan the CI stack with `stage`'s values. */
 const ciStack = Effect.fn("DeployedStage.ciStack")(function* (
   stage: Deployed,
   variables: readonly StageVariable[],
@@ -682,7 +676,6 @@ export const plansNoChanges = (output: string) =>
     stripVTControlCharacters(output),
   );
 
-/** The latest deploy run's problem, or `None` once it succeeded or while it runs. */
 export const runProblem = (
   stage: Deployed,
   repo: string,
@@ -704,10 +697,6 @@ export const runProblem = (
 const describeRun = ({ databaseId, headSha, status, conclusion }: DeployRun) =>
   `run ${String(databaseId)} of ${headSha} ${status === "completed" ? conclusion : status}`;
 
-/**
- * Read only. Fails naming each problem: the workflow is not rigging's, the CI stack's plan fails
- * or changes something `up` would write, the app's plan fails, or the latest deploy run failed.
- */
 export const check = Effect.fn("DeployedStage.check")(function* (
   stage: Deployed,
 ) {
@@ -917,13 +906,18 @@ const observe = Effect.fn("DeployedStage.observe")(function* (
   } satisfies Observed;
 });
 
-/**
- * Tears the stage down from what Alchemy's state and Cloudflare hold now, so a rerun after any
- * failure converges: the app stack, then, unless it is a reset, the CI stack with the deploy token
- * and the repository secret, then an audit that nothing is left. Refuses while a deploy run is
- * unfinished, since its deploy would race the destroy. Never runs a stack's program, so it needs
- * no checkout of the stage's branch and no `.env.<stage>`.
- */
+const requireNoUnfinishedRun = Effect.fn(
+  "DeployedStage.requireNoUnfinishedRun",
+)(function* (repo: string, stage: Deployed) {
+  const running = (yield* listDeployRuns(repo, stage, [])).find(
+    ({ status }) => status !== "completed",
+  );
+  if (running !== undefined)
+    return yield* new StageError({
+      message: `${WORKFLOW} run ${String(running.databaseId)} on ${branchOf(stage)} is ${running.status}, and its deploy would race the destroy; wait for it with gh run watch ${String(running.databaseId)} --repo ${repo}, then rerun`,
+    });
+});
+
 export const destroy = Effect.fn("DeployedStage.destroy")(function* (
   stage: Deployed,
   options: {
@@ -934,13 +928,7 @@ export const destroy = Effect.fn("DeployedStage.destroy")(function* (
   const inventory = yield* readInventory(stage, options.run === "destroy");
   yield* Console.log(describeInventory(inventory));
   const repo = yield* githubRepo();
-  const running = (yield* listDeployRuns(repo, stage, [])).find(
-    ({ status }) => status !== "completed",
-  );
-  if (running !== undefined)
-    return yield* new StageError({
-      message: `${WORKFLOW} run ${String(running.databaseId)} on ${branchOf(stage)} is ${running.status}; wait for it with gh run watch ${String(running.databaseId)} --repo ${repo}, then rerun`,
-    });
+  yield* requireNoUnfinishedRun(repo, stage);
   if (options.dryRun) {
     yield* Console.log(
       `${stage}: destroy would\n${destroySteps(inventory)
@@ -970,7 +958,6 @@ export const destroy = Effect.fn("DeployedStage.destroy")(function* (
   yield* Console.log(`${stage}: nothing left`);
 });
 
-/** Destroys the app stack, keeping the CI stack's token and secret, then deploys main afresh. */
 export const reset = Effect.fn("DeployedStage.reset")(function* (
   stage: ResettableDeployed,
 ) {

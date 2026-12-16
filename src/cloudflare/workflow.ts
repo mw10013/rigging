@@ -14,7 +14,6 @@ export const WORKFLOW_PATH = `.github/workflows/${WORKFLOW}`;
 export const secretOf = (stage: Deployed) =>
   `RIGGING_${stage.toUpperCase()}` as const;
 
-/** The account-owned API token the stage deploys with, which the CI stack mints. */
 export const deployTokenOf = (app: string, stage: Deployed) =>
   `rigging ${app} ${stage}`;
 

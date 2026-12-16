@@ -682,7 +682,6 @@ describe("wait", () => {
   const { fake, read } = useFakes();
   const calls = () => read("calls.log").trimEnd().split("\n");
 
-  /** Advances the test clock a second per step of real time, so each poll's child process runs well before the start timeout. */
   const run = Effect.gen(function* () {
     const printed: string[] = [];
     const errors: string[] = [];
@@ -969,7 +968,7 @@ describe("destroy", () => {
         );
         const { exit } = yield* run();
         expect(failureOf(exit)).toContain(
-          "rigging-deploy.yml run 7 on production is queued; wait for it with gh run watch 7 --repo owner/baton, then rerun",
+          "rigging-deploy.yml run 7 on production is queued, and its deploy would race the destroy; wait for it with gh run watch 7 --repo owner/baton, then rerun",
         );
         expect(cloudflare.requests()).toStrictEqual([]);
         expect(read("alchemy.args")).toBe("");
