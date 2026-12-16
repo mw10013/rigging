@@ -720,7 +720,6 @@ const Build = Schema.Struct({
   status: Schema.String,
   build_outcome: Schema.NullOr(Schema.String),
 });
-type Build = typeof Build.Type;
 
 const CommitBuilds = Schema.Array(
   Schema.Struct({
@@ -729,73 +728,10 @@ const CommitBuilds = Schema.Array(
   }),
 );
 
-const BUILD_POLL = Duration.seconds(15);
-const BUILD_TIMEOUT = Duration.minutes(30);
-
-const logsOf = (build: Build) => `cf builds logs get ${build.build_uuid}`;
-
-const isStopped = (build: Option.Option<Build>) =>
-  Option.exists(build, ({ status }) => status === "stopped");
-
-/** Polls until the build `poll` reads has stopped, and fails unless it succeeded. */
-const awaitBuild = Effect.fn("DeployedStage.awaitBuild")(function* <
-  A extends Build,
-  R,
->(poll: Effect.Effect<Option.Option<A>, StageError, R>, missing: string) {
-  const latest = yield* poll.pipe(
-    Effect.repeat({ schedule: Schedule.spaced(BUILD_POLL), until: isStopped }),
-    Effect.timeoutOrElse({ duration: BUILD_TIMEOUT, orElse: () => poll }),
-  );
-  if (Option.isNone(latest)) return yield* new StageError({ message: missing });
-  const build = latest.value;
-  if (build.status !== "stopped")
-    return yield* new StageError({
-      message: `build ${build.build_uuid} is still running; watch it with ${logsOf(build)}`,
-    });
-  if (build.build_outcome !== "success")
-    return yield* new StageError({
-      message: `build ${build.build_uuid} ended ${build.build_outcome ?? "without an outcome"}; read ${logsOf(build)}`,
-    });
-  return build;
-});
-
 const listBuilds = (tag: string, count: number) =>
   cf(["builds", "list", "--worker", tag, "--per-page", String(count)]).pipe(
     Effect.flatMap(decodeJson(CommitBuilds, "cf builds list")),
   );
-
-/** Waits for the build of the commit at the head of the stage's branch on origin. */
-export const wait = Effect.fn("DeployedStage.wait")(function* (
-  stage: Deployed,
-) {
-  const tag = yield* findTag(websiteOf(stage));
-  if (Option.isNone(tag))
-    return yield* new StageError({
-      message: `${websiteOf(stage)} does not exist; run vp run stage up ${stage}`,
-    });
-  const branch = branchOf(stage);
-  const [commit = ""] = (yield* git(["ls-remote", "origin", branch])).split(
-    /\s/u,
-  );
-  if (commit === "")
-    return yield* new StageError({
-      message: `origin has no branch ${branch}`,
-    });
-  yield* Console.error(`stage: waiting for the build of ${branch} ${commit}`);
-  const done = yield* awaitBuild(
-    listBuilds(tag.value, 10).pipe(
-      Effect.map((builds) =>
-        Array.findFirst(
-          builds,
-          (candidate) =>
-            candidate.build_trigger_metadata.commit_hash === commit,
-        ),
-      ),
-    ),
-    `no build of ${branch} ${commit} started within ${Duration.format(BUILD_TIMEOUT)}; a push whose paths match no build filter starts none`,
-  );
-  yield* Console.log(done.build_uuid);
-});
 
 const gh = (args: readonly string[]) =>
   runCommand("gh", args).pipe(
@@ -822,9 +758,13 @@ const exitCodeOf = (
     Effect.mapError(() => new StageError({ message: `cannot run ${command}` })),
   );
 
+/** `conclusion` is empty until the run completes. */
 const DeployRun = Schema.Struct({
   databaseId: Schema.Number,
   url: Schema.String,
+  headSha: Schema.String,
+  status: Schema.String,
+  conclusion: Schema.String,
 });
 type DeployRun = typeof DeployRun.Type;
 
@@ -845,7 +785,7 @@ const listDeployRuns = (
     "--limit",
     "20",
     "--json",
-    "databaseId,url",
+    "databaseId,url,headSha,status,conclusion",
     ...filter,
   ]).pipe(Effect.flatMap(decodeJson(Schema.Array(DeployRun), "gh run list")));
 
@@ -910,6 +850,31 @@ const dispatch = Effect.fn("DeployedStage.dispatch")(function* (
     ),
     `no run of ${WORKFLOW} on ${branchOf(stage)} started within ${Duration.format(RUN_START_TIMEOUT)} of the dispatch; see gh run list --repo ${repo} --workflow ${WORKFLOW}`,
   );
+});
+
+/** Waits for the deploy run of the commit at the head of the stage's branch on origin. */
+export const wait = Effect.fn("DeployedStage.wait")(function* (
+  stage: Deployed,
+) {
+  const branch = branchOf(stage);
+  const [commit = ""] = (yield* git(["ls-remote", "origin", branch])).split(
+    /\s/u,
+  );
+  if (commit === "")
+    return yield* new StageError({
+      message: `origin has no branch ${branch}`,
+    });
+  const { owner, name } = yield* githubRepo();
+  const repo = `${owner}/${name}`;
+  yield* Console.error(`stage: waiting for the run of ${branch} ${commit}`);
+  const run = yield* awaitRun(
+    repo,
+    listDeployRuns(repo, stage, []).pipe(
+      Effect.map(Array.findFirst(({ headSha }) => headSha === commit)),
+    ),
+    `no run of ${WORKFLOW} for ${branch} ${commit} started within ${Duration.format(RUN_START_TIMEOUT)}; a push that changes only paths rigging.deployPathsIgnore matches starts none`,
+  );
+  yield* Console.log(String(run.databaseId));
 });
 
 /** GitHub dispatches only a workflow that the default branch, main, holds. */
@@ -1467,7 +1432,7 @@ const waitCommand = Command.make(
   ({ stage }) => wait(stage).pipe(Effect.mapError(toUserError)),
 ).pipe(
   Command.withDescription(
-    "Read only: wait for the build of the stage's branch head on origin to finish, print its uuid if it succeeded, and fail otherwise.",
+    `Read only: wait for the ${WORKFLOW} run of the stage's branch head on origin to finish, print its id if it succeeded, and fail otherwise.`,
   ),
 );
 

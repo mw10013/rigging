@@ -792,14 +792,25 @@ describe("check", () => {
   });
 });
 
+const runOf = (
+  id: number,
+  overrides: {
+    readonly headSha?: string;
+    readonly status?: string;
+    readonly conclusion?: string;
+  } = {},
+) => ({
+  databaseId: id,
+  url: `https://github.com/owner/baton/actions/runs/${String(id)}`,
+  headSha: overrides.headSha ?? `c${String(id)}`,
+  status: overrides.status ?? "completed",
+  conclusion: overrides.conclusion ?? "success",
+});
+
 describe("up", () => {
   const { fake, read } = useFakes();
   const { name, schemaModule, write } = useApp();
   const ciStack = path.join(import.meta.dirname, "ci-stack.ts");
-  const runOf = (id: number) => ({
-    databaseId: id,
-    url: `https://github.com/owner/baton/actions/runs/${String(id)}`,
-  });
   const committed = (branch: string, text = workflowText([])) => {
     fs.writeFileSync(fake(`workflow.${branch}`), text);
   };
@@ -849,9 +860,9 @@ describe("up", () => {
       "git remote get-url origin",
       "gh auth token",
       "alchemy deploy",
-      "gh run list --repo owner/baton --workflow rigging-deploy.yml --branch main --limit 20 --json databaseId,url --event workflow_dispatch",
+      "gh run list --repo owner/baton --workflow rigging-deploy.yml --branch main --limit 20 --json databaseId,url,headSha,status,conclusion --event workflow_dispatch",
       "gh workflow run rigging-deploy.yml --repo owner/baton --ref main",
-      "gh run list --repo owner/baton --workflow rigging-deploy.yml --branch main --limit 20 --json databaseId,url --event workflow_dispatch",
+      "gh run list --repo owner/baton --workflow rigging-deploy.yml --branch main --limit 20 --json databaseId,url,headSha,status,conclusion --event workflow_dispatch",
       "gh run watch 2 --repo owner/baton --exit-status",
     ]);
     expect(printed).toContain("staging: up; run 2 deployed main");
@@ -1001,35 +1012,9 @@ describe("up", () => {
 
 describe("wait", () => {
   const { fake, read } = useFakes();
-  const builds = (
-    file: string,
-    ...list: readonly {
-      readonly uuid: string;
-      readonly commit: string;
-      readonly status: string;
-      readonly outcome: string | null;
-    }[]
-  ) => {
-    fs.writeFileSync(
-      fake(file),
-      JSON.stringify(
-        list.map(({ uuid, commit, status, outcome }) => ({
-          build_uuid: uuid,
-          status,
-          build_outcome: outcome,
-          build_trigger_metadata: { commit_hash: commit },
-        })),
-      ),
-    );
-  };
-  const older = {
-    uuid: "b-old",
-    commit: "c1",
-    status: "stopped",
-    outcome: "success",
-  };
+  const calls = () => read("calls.log").trimEnd().split("\n");
 
-  /** Advances the test clock in steps of real time, so each poll's child process can run. */
+  /** Advances the test clock a second per step of real time, so each poll's child process runs well before the start timeout. */
   const run = Effect.gen(function* () {
     const printed: string[] = [];
     const errors: string[] = [];
@@ -1050,77 +1035,58 @@ describe("wait", () => {
     );
     while (fiber.pollUnsafe() === undefined) {
       yield* Effect.promise(() => sleep(10));
-      yield* TestClock.adjust(Duration.minutes(1));
+      yield* TestClock.adjust(Duration.seconds(1));
     }
     return { exit: yield* Fiber.join(fiber), printed, errors };
   });
 
-  beforeEach(() => {
-    fs.writeFileSync(fake("scripts.json"), website("staging", "tag-old"));
-  });
-
   effectIt.effect(
-    "prints the uuid of the succeeded build of origin's main",
+    "follows the run of origin's main head once it starts, and prints its id when it succeeds",
     () =>
       Effect.gen(function* () {
-        builds(
-          "builds.json",
-          { uuid: "b2", commit: "c2", status: "stopped", outcome: "success" },
-          older,
+        fs.writeFileSync(fake("runs.0.json"), JSON.stringify([runOf(1)]));
+        fs.writeFileSync(
+          fake("runs.json"),
+          JSON.stringify([runOf(2, { status: "in_progress" }), runOf(1)]),
         );
         const { exit, printed, errors } = yield* run;
         expect(failureOf(exit)).toBe("");
-        expect(printed).toStrictEqual(["b2"]);
+        expect(printed).toStrictEqual(["2"]);
         expect(errors).toStrictEqual([
-          "stage: waiting for the build of main c2",
+          "stage: waiting for the run of main c2",
+          "stage: following run 2: https://github.com/owner/baton/actions/runs/2",
         ]);
+        expect(calls()).toContain(
+          "gh run watch 2 --repo owner/baton --exit-status",
+        );
       }),
+  );
+
+  effectIt.effect("names the failed run and its log", () =>
+    Effect.gen(function* () {
+      fs.writeFileSync(fake("runs.json"), JSON.stringify([runOf(2)]));
+      fs.writeFileSync(fake("watch-exit"), "1");
+      const { exit, printed } = yield* run;
+      expect(failureOf(exit)).toContain(
+        "run 2 failed; read gh run view 2 --repo owner/baton --log-failed",
+      );
+      expect(printed).toStrictEqual([]);
+    }),
   );
 
   effectIt.effect(
-    "names the outcome and the logs command of a failed build",
+    "says no run of the commit started, naming deployPathsIgnore, when none appears",
     () =>
       Effect.gen(function* () {
-        builds(
-          "builds.json",
-          { uuid: "b2", commit: "c2", status: "stopped", outcome: "failure" },
-          older,
-        );
-        const { exit, printed } = yield* run;
+        fs.writeFileSync(fake("runs.json"), JSON.stringify([runOf(1)]));
+        const { exit } = yield* run;
         expect(failureOf(exit)).toContain(
-          "build b2 ended failure; read cf builds logs get b2",
+          "no run of rigging-deploy.yml for main c2 started within 2m; a push that changes only paths rigging.deployPathsIgnore matches starts none",
         );
-        expect(printed).toStrictEqual([]);
+        expect(calls().some((call) => call.startsWith("gh run watch"))).toBe(
+          false,
+        );
       }),
-  );
-
-  effectIt.effect("waits for a running build to stop", () =>
-    Effect.gen(function* () {
-      builds(
-        "builds.0.json",
-        { uuid: "b2", commit: "c2", status: "running", outcome: null },
-        older,
-      );
-      builds(
-        "builds.json",
-        { uuid: "b2", commit: "c2", status: "stopped", outcome: "success" },
-        older,
-      );
-      const { exit, printed } = yield* run;
-      expect(failureOf(exit)).toBe("");
-      expect(printed).toStrictEqual(["b2"]);
-      expect(Number(read("lists"))).toBeGreaterThan(1);
-    }),
-  );
-
-  effectIt.effect("says no build of the commit started when none appears", () =>
-    Effect.gen(function* () {
-      builds("builds.json", older);
-      const { exit } = yield* run;
-      expect(failureOf(exit)).toContain(
-        "no build of main c2 started within 30m; a push whose paths match no build filter starts none",
-      );
-    }),
   );
 });
 
