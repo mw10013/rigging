@@ -97,17 +97,11 @@ export const resourceOf = (row: typeof StateRow.Type): Resource =>
           (row.kind === "action" ? "Alchemy.Action" : "unknown"),
       };
 
-export interface Build {
-  readonly build_uuid: string;
-  readonly status: string;
-}
-
-/** The stage's Website Worker as Cloudflare holds it, apart from its state row. */
-export interface Website {
-  readonly name: string;
-  readonly tag: string;
-  readonly buildConfiguration: boolean;
-  readonly latestBuild: Option.Option<Build>;
+export interface CiInventory {
+  readonly stack: string;
+  readonly rows: readonly string[];
+  readonly token: string;
+  readonly secret: string;
 }
 
 export interface Inventory {
@@ -116,7 +110,8 @@ export interface Inventory {
   readonly resources: readonly Resource[];
   /** The account's namespaces whose script is one of the inventory's Workers. */
   readonly durableObjectNamespaces: readonly string[];
-  readonly website: Option.Option<Website>;
+  readonly website: Option.Option<string>;
+  readonly ci: Option.Option<CiInventory>;
 }
 
 export interface DurableObjectNamespace {
@@ -137,9 +132,9 @@ export interface Observed {
   /** Which of the inventory's databases' ids still exist. */
   readonly databases: readonly string[];
   readonly durableObjectNamespaces: readonly DurableObjectNamespace[];
-  /** Whether the inventoried Website's tag still has a Builds configuration. */
-  readonly buildConfiguration: boolean;
   readonly customDomains: readonly CustomDomain[];
+  readonly apiTokens: readonly string[];
+  readonly secrets: readonly string[];
 }
 
 export type Leftover =
@@ -147,8 +142,9 @@ export type Leftover =
   | { readonly _tag: "Worker"; readonly name: string }
   | { readonly _tag: "Database"; readonly name: string; readonly id: string }
   | { readonly _tag: "DurableObjectNamespace"; readonly name: string }
-  | { readonly _tag: "BuildConfiguration"; readonly tag: string }
-  | { readonly _tag: "CustomDomain"; readonly hostname: string };
+  | { readonly _tag: "CustomDomain"; readonly hostname: string }
+  | { readonly _tag: "ApiToken"; readonly name: string }
+  | { readonly _tag: "RepositorySecret"; readonly name: string };
 
 const workersOf = (resources: readonly Resource[]) =>
   resources.flatMap((resource) =>
@@ -159,7 +155,7 @@ const workersOf = (resources: readonly Resource[]) =>
 export const workerNamesOf = (inventory: Inventory): readonly string[] => [
   ...new Set([
     ...workersOf(inventory.resources).map(({ name }) => name),
-    ...Option.toArray(inventory.website).map(({ name }) => name),
+    ...Option.toArray(inventory.website),
   ]),
 ];
 
@@ -189,18 +185,20 @@ export const leftovers = (
     ...observed.durableObjectNamespaces
       .filter(ownedBy(workers))
       .map(({ name }): Leftover => ({ _tag: "DurableObjectNamespace", name })),
-    ...(observed.buildConfiguration
-      ? Option.toArray(inventory.website).map(({ tag }): Leftover => ({
-          _tag: "BuildConfiguration",
-          tag,
-        }))
-      : []),
     ...observed.customDomains
       .filter(
         ({ hostname, service }) =>
           domains.has(hostname) || workers.includes(service),
       )
       .map(({ hostname }): Leftover => ({ _tag: "CustomDomain", hostname })),
+    ...Option.toArray(inventory.ci).flatMap(({ token, secret }): Leftover[] => [
+      ...(observed.apiTokens.includes(token)
+        ? [{ _tag: "ApiToken" as const, name: token }]
+        : []),
+      ...(observed.secrets.includes(secret)
+        ? [{ _tag: "RepositorySecret" as const, name: secret }]
+        : []),
+    ]),
   ];
 };
 
@@ -209,8 +207,9 @@ export const describeLeftover = Match.typeTags<Leftover, string>()({
   Worker: ({ name }) => `Worker ${name}`,
   Database: ({ name, id }) => `D1 ${name} (${id})`,
   DurableObjectNamespace: ({ name }) => `Durable Object namespace ${name}`,
-  BuildConfiguration: ({ tag }) => `Builds configuration on tag ${tag}`,
   CustomDomain: ({ hostname }) => `custom domain ${hostname}`,
+  ApiToken: ({ name }) => `API token ${name}`,
+  RepositorySecret: ({ name }) => `repository secret ${name}`,
 });
 
 const describeResource = Match.typeTags<Resource, string>()({
@@ -236,38 +235,39 @@ export const describeInventory = (inventory: Inventory): string =>
       ...inventory.durableObjectNamespaces.map(
         (name) => `Durable Object namespace ${name}`,
       ),
-      ...Option.toArray(inventory.website).flatMap((website) => [
-        website.buildConfiguration
-          ? `Builds configuration on ${website.name}, tag ${website.tag}`
-          : `no Builds configuration on ${website.name}, tag ${website.tag}`,
-        ...Option.toArray(website.latestBuild).map(
-          ({ build_uuid, status }) => `latest build ${build_uuid}, ${status}`,
-        ),
-      ]),
+    ]),
+    ...Option.toArray(inventory.ci).flatMap(({ stack, rows }) => [
+      `${inventory.stage}: ${stack} state rows`,
+      list(rows),
     ]),
   ].join("\n");
 
-/** The latest build of the Website while it has not stopped: a destroy under it would race its deploy. */
-export const runningBuild = (inventory: Inventory): Option.Option<Build> =>
-  Option.flatMap(inventory.website, ({ latestBuild }) =>
-    Option.filter(latestBuild, ({ status }) => status !== "stopped"),
-  );
+const leftoverKinds = (inventory: Inventory) => {
+  const kinds = [
+    "state row",
+    "Worker",
+    "D1",
+    "Durable Object namespace",
+    "custom domain",
+    ...(Option.isSome(inventory.ci) ? ["API token", "repository secret"] : []),
+  ];
+  return [...kinds.slice(0, -2), kinds.slice(-2).join(" or ")];
+};
 
 export const destroySteps = (inventory: Inventory): readonly string[] => [
-  ...Option.toArray(
-    Option.filter(
-      inventory.website,
-      ({ buildConfiguration }) => buildConfiguration,
-    ),
-  ).map(
-    ({ name, tag }) => `delete the Builds configuration on ${name}, tag ${tag}`,
-  ),
   ...(inventory.rows.length > 0
     ? [
         `alchemy destroy --stage ${inventory.stage}, which deletes the ${String(inventory.resources.length)} resources above and the stage's ${String(inventory.rows.length)} state rows`,
       ]
     : []),
-  "check that no state row, Worker, D1, Durable Object namespace, Builds configuration or custom domain above is left",
+  ...Option.toArray(inventory.ci).flatMap(({ stack, rows, token, secret }) =>
+    rows.length > 0
+      ? [
+          `alchemy destroy of ${stack} --stage ${inventory.stage}, which revokes the API token ${token} and deletes the repository secret ${secret}`,
+        ]
+      : [],
+  ),
+  `check that no ${leftoverKinds(inventory).join(", ")} above is left`,
 ];
 
 /** Why `confirm` does not confirm destroying `stage` of `app`, or `None`. */

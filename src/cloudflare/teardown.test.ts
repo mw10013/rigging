@@ -10,7 +10,6 @@ import {
   leftovers,
   type Observed,
   resourceOf,
-  runningBuild,
   StateRow,
 } from "./teardown.ts";
 
@@ -135,11 +134,15 @@ const inventory: Inventory = {
     },
   ],
   durableObjectNamespaces: ["baton-backend-production_ShopActor"],
-  website: Option.some({
-    name: "baton-website-production",
-    tag: "tag-1",
-    buildConfiguration: true,
-    latestBuild: Option.some({ build_uuid: "b1", status: "stopped" }),
+  website: Option.some("baton-website-production"),
+  ci: Option.some({
+    stack: "baton-ci",
+    rows: [
+      "baton-ci/production/DeployToken",
+      "baton-ci/production/StageSecret",
+    ],
+    token: "rigging baton production",
+    secret: "RIGGING_PRODUCTION",
   }),
 };
 
@@ -148,8 +151,9 @@ const nothing: Observed = {
   workers: [],
   databases: [],
   durableObjectNamespaces: [],
-  buildConfiguration: false,
   customDomains: [],
+  apiTokens: [],
+  secrets: [],
 };
 
 describe("leftovers", () => {
@@ -170,6 +174,8 @@ describe("leftovers", () => {
         customDomains: [
           { hostname: "bang.example.com", service: "bang-website-production" },
         ],
+        apiTokens: ["rigging baton staging", "rigging bang production"],
+        secrets: ["RIGGING_STAGING", "OTHER"],
       }),
     ).toStrictEqual([]);
   });
@@ -216,10 +222,19 @@ describe("leftovers", () => {
     ]);
   });
 
-  it("names the Builds configuration left on the Website's tag", () => {
-    expect(
-      leftovers(inventory, { ...nothing, buildConfiguration: true }),
-    ).toStrictEqual([{ _tag: "BuildConfiguration", tag: "tag-1" }]);
+  it("names the deploy token and the repository secret left, unless the CI stack stays", () => {
+    const left = {
+      ...nothing,
+      apiTokens: ["rigging baton production"],
+      secrets: ["RIGGING_PRODUCTION"],
+    };
+    expect(leftovers(inventory, left)).toStrictEqual([
+      { _tag: "ApiToken", name: "rigging baton production" },
+      { _tag: "RepositorySecret", name: "RIGGING_PRODUCTION" },
+    ]);
+    expect(leftovers({ ...inventory, ci: Option.none() }, left)).toStrictEqual(
+      [],
+    );
   });
 
   it("names a custom domain by hostname or by the Worker it serves", () => {
@@ -238,25 +253,13 @@ describe("leftovers", () => {
   });
 });
 
-describe("runningBuild", () => {
-  it("is the Website's latest build until it stops", () => {
-    expect(runningBuild(inventory)).toStrictEqual(Option.none());
-    const running = { build_uuid: "b2", status: "running" };
-    expect(
-      runningBuild({
-        ...inventory,
-        website: Option.map(inventory.website, (website) => ({
-          ...website,
-          latestBuild: Option.some(running),
-        })),
-      }),
-    ).toStrictEqual(Option.some(running));
-  });
-});
-
 describe("destroySteps", () => {
-  it("deletes the Builds configuration and destroys the state's resources, then checks", () => {
-    expect(destroySteps(inventory)).toHaveLength(3);
+  it("destroys the app stack, then the CI stack, then checks", () => {
+    expect(destroySteps(inventory)).toStrictEqual([
+      "alchemy destroy --stage production, which deletes the 3 resources above and the stage's 4 state rows",
+      "alchemy destroy of baton-ci --stage production, which revokes the API token rigging baton production and deletes the repository secret RIGGING_PRODUCTION",
+      "check that no state row, Worker, D1, Durable Object namespace, custom domain, API token or repository secret above is left",
+    ]);
   });
 
   it("only checks once the stage is gone, so a rerun converges", () => {
@@ -267,10 +270,17 @@ describe("destroySteps", () => {
         resources: [],
         durableObjectNamespaces: [],
         website: Option.none(),
+        ci: Option.map(inventory.ci, (ci) => ({ ...ci, rows: [] })),
       }),
     ).toStrictEqual([
-      "check that no state row, Worker, D1, Durable Object namespace, Builds configuration or custom domain above is left",
+      "check that no state row, Worker, D1, Durable Object namespace, custom domain, API token or repository secret above is left",
     ]);
+  });
+
+  it("keeps the CI stack on a reset", () => {
+    expect(destroySteps({ ...inventory, ci: Option.none() }).at(-1)).toBe(
+      "check that no state row, Worker, D1, Durable Object namespace or custom domain above is left",
+    );
   });
 });
 
@@ -282,7 +292,7 @@ describe("describeInventory", () => {
       "baton-Database-production-x",
       "baton.example.com",
       "baton-backend-production_ShopActor",
-      "tag-1",
+      "baton-ci/production/StageSecret",
     ])
       expect(text).toContain(name);
   });
