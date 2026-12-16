@@ -25,6 +25,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Record from "effect/Record";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
@@ -37,7 +38,7 @@ import {
   type StageFieldEnv,
   type StageFields,
 } from "./deployed-stack.ts";
-import { parseDotenv } from "./dotenv.ts";
+import { parseDotenv, serializeDotenv } from "./dotenv.ts";
 import {
   branchOf,
   Deployed,
@@ -63,7 +64,7 @@ import {
   type Website,
   workerNamesOf,
 } from "./teardown.ts";
-import { WORKFLOW_PATH, workflowText } from "./workflow.ts";
+import { WORKFLOW, WORKFLOW_PATH, workflowText } from "./workflow.ts";
 
 class StageError extends Schema.TaggedError<StageError>()("StageError", {
   message: Schema.String,
@@ -407,21 +408,6 @@ const githubRepo = Effect.fn("DeployedStage.githubRepo")(function* () {
   return { owner: match.groups?.owner ?? "", name: match.groups?.name ?? "" };
 });
 
-const githubIds = (repo: { readonly owner: string; readonly name: string }) =>
-  runCommand("gh", ["api", `repos/${repo.owner}/${repo.name}`]).pipe(
-    Effect.mapError((error) => new StageError({ message: error.message })),
-    Effect.flatMap(
-      decodeJson(
-        Schema.Struct({
-          id: Schema.Number,
-          name: Schema.String,
-          owner: Schema.Struct({ id: Schema.Number, login: Schema.String }),
-        }),
-        "gh api repos",
-      ),
-    ),
-  );
-
 const readPlan = Effect.fn("DeployedStage.readPlan")(function* (
   stage: Deployed,
   tag: Option.Option<string>,
@@ -442,86 +428,6 @@ const readPlan = Effect.fn("DeployedStage.readPlan")(function* (
     config,
     steps: buildPlan(canonical, repo.name, config),
   };
-});
-
-const ensureBuild = Effect.fn("DeployedStage.ensureBuild")(function* (
-  stage: Deployed,
-  tag: string,
-  buildToken: string,
-) {
-  const { canonical, repo, steps } = yield* readPlan(
-    stage,
-    Option.some(tag),
-    Option.some(buildToken),
-  );
-  const apply = Match.typeTags<BuildStep>()({
-    Create: Effect.fnUntraced(function* () {
-      const ids = yield* githubIds(repo);
-      yield* cf([
-        "builds",
-        "workers",
-        "create",
-        tag,
-        "--body",
-        JSON.stringify({
-          script_tag: tag,
-          git_repository: {
-            provider_type: "github",
-            provider_account_id: String(ids.owner.id),
-            provider_account_name: ids.owner.login,
-            repo_id: String(ids.id),
-            repo_name: ids.name,
-            branch: canonical.branch,
-          },
-          production_settings: canonical.production_settings,
-          // The API requires previews' settings even with previews off.
-          previews_base_config: canonical.production_settings,
-          previews_enabled: canonical.previews_enabled,
-        }),
-      ]).pipe(
-        Effect.mapError(
-          (error) =>
-            new StageError({
-              message: `${error.message}\nBuilds reaches ${repo.owner}/${repo.name} through the Cloudflare GitHub App, which needs access to it; only the owner can grant that`,
-            }),
-        ),
-      );
-    }),
-    Update: () =>
-      cf([
-        "builds",
-        "workers",
-        "edit",
-        tag,
-        "--body",
-        JSON.stringify({
-          git_repository: { branch: canonical.branch },
-          production_settings: canonical.production_settings,
-          previews_enabled: canonical.previews_enabled,
-        }),
-      ]),
-    Delete: () => deleteBuildConfig(tag),
-  });
-  yield* Effect.forEach(
-    steps,
-    (step) =>
-      apply(step).pipe(
-        Effect.tap(() =>
-          Console.error(`stage: did ${describeStep(stage)(step)}`),
-        ),
-      ),
-    { discard: true },
-  );
-  const after = yield* readPlan(
-    stage,
-    Option.some(tag),
-    Option.some(buildToken),
-  );
-  if (after.steps.length > 0 || Option.isNone(after.config))
-    return yield* new StageError({
-      message: `the ${stage} build configuration is still not canonical: it needs to ${after.steps.map(describeStep(stage)).join("; ")}`,
-    });
-  return after.config.value;
 });
 
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
@@ -778,121 +684,11 @@ const buildTokenOf = (step: BuildTokenStep) =>
 
 type BuildTokenWrite = Exclude<BuildTokenStep, { readonly _tag: "Keep" }>;
 
-const describeTokenWrite = (name: string) =>
-  Match.typeTags<BuildTokenWrite, string>()({
-    Update: () => `update the build token ${name}'s permissions`,
-    Create: () => `create the build token ${name}`,
-  });
-
 const tokenProblem = (name: string) =>
   Match.typeTags<BuildTokenWrite, string>()({
     Update: () => `the build token ${name}'s permissions differ from rigging's`,
     Create: () => `the build token ${name} does not exist`,
   });
-
-const ensureBuildToken = Effect.fn("DeployedStage.ensureBuildToken")(
-  function* () {
-    const { name, wanted, step } = yield* readBuildToken();
-    if (step._tag === "Keep") return step.uuid;
-    const withPolicies = HttpClientRequest.bodyJsonUnsafe({
-      name,
-      policies: wanted,
-    });
-    const apply = Match.typeTags<BuildTokenWrite>()({
-      Update: ({ tokenId }) =>
-        cloudflareApi(`update the build token ${name}'s permissions`, () =>
-          HttpClientRequest.put(
-            `${CLOUDFLARE_USER_API}/tokens/${tokenId}`,
-          ).pipe(withPolicies),
-        ),
-      Create: Effect.fnUntraced(function* ({ deadRecord, strayTokens }) {
-        if (Option.isSome(deadRecord))
-          yield* cloudflareApi(
-            `delete the dead Builds record of the build token ${name}`,
-            (api) =>
-              HttpClientRequest.delete(
-                `${api}/builds/tokens/${deadRecord.value}`,
-              ),
-            isGone,
-          );
-        yield* Effect.forEach(
-          strayTokens,
-          (id) =>
-            cloudflareApi(
-              `delete the stray API token ${id} of the build token ${name}`,
-              () =>
-                HttpClientRequest.delete(`${CLOUDFLARE_USER_API}/tokens/${id}`),
-              isGone,
-            ),
-          { discard: true },
-        );
-        const minted = yield* cloudflareResult(
-          `create the build token ${name}`,
-          Schema.Struct({
-            id: Schema.String,
-            value: Schema.RedactedFromValue(Schema.String),
-          }),
-          () =>
-            HttpClientRequest.post(`${CLOUDFLARE_USER_API}/tokens`).pipe(
-              withPolicies,
-            ),
-        );
-        yield* cloudflareApi(
-          `register the build token ${name} with Workers Builds`,
-          (api) =>
-            HttpClientRequest.post(`${api}/builds/tokens`).pipe(
-              HttpClientRequest.bodyJsonUnsafe({
-                build_token_name: name,
-                build_token_secret: Redacted.value(minted.value),
-                cloudflare_token_id: minted.id,
-              }),
-            ),
-        );
-      }),
-    });
-    yield* apply(step);
-    yield* Console.error(`stage: did ${describeTokenWrite(name)(step)}`);
-    const after = buildTokenPlan(yield* observeBuildToken(name), wanted);
-    if (after._tag !== "Keep")
-      return yield* new StageError({
-        message: `the build token ${name} is still not as rigging makes it: it needs to ${describeTokenWrite(name)(after)}`,
-      });
-    return after.uuid;
-  },
-);
-
-/**
- * Writes the variables through the API, not `cf`: `cf` takes `--body` only as an argument, which
- * would put the secrets in the process list. The request is a PATCH, and a variable set to `null`
- * is deleted.
- */
-const syncVariables = Effect.fn("DeployedStage.syncVariables")(function* (
-  tag: string,
-  variables: readonly StageVariable[],
-  existing: Variables,
-) {
-  const stale = staleVariables(variables, existing);
-  yield* cloudflareApi("write the build configuration's variables", (api) =>
-    HttpClientRequest.patch(`${api}/builds/workers/${tag}`).pipe(
-      HttpClientRequest.bodyJsonUnsafe({
-        production_settings: {
-          environment_variables: {
-            ...Record.fromIterableWith(variables, ({ name, value, secret }) => [
-              name,
-              { value: Redacted.value(value), is_secret: secret },
-            ]),
-            ...Record.fromIterableWith(stale, (name) => [name, null]),
-          },
-        },
-      }),
-    ),
-  );
-  yield* Console.error(
-    `stage: set ${variables.map(({ name }) => name).join(", ")}`,
-  );
-  if (stale.length > 0)
-    yield* Console.error(`stage: deleted ${stale.join(", ")}`);
-});
 
 /** Deletes the build configuration and its triggers and cancels its unfinished builds, not the Worker; a missing one is done. */
 const deleteBuildConfig = (tag: string) =>
@@ -916,30 +712,6 @@ const requireBranchCheckout = Effect.fn("DeployedStage.requireBranchCheckout")(
       return yield* new StageError({
         message: `the first deploy of ${stage} ships this checkout, whose HEAD ${head} is not origin/${branch} ${remote}; check out ${branch} at origin/${branch} (git switch ${branch}, then git pull --ff-only if behind or git push if ahead), then rerun`,
       });
-  },
-);
-
-/**
- * The Website's tag. A stage with none gets its first deploy here, since a build configuration
- * is keyed to the Worker's tag: Alchemy from this checkout, once {@link requireBranchCheckout}
- * passes, with the file's values in its environment as Builds passes them.
- */
-export const ensureWebsite = Effect.fn("DeployedStage.ensureWebsite")(
-  function* (stage: Deployed, variables: readonly StageVariable[]) {
-    const tag = yield* findTag(websiteOf(stage));
-    if (Option.isSome(tag)) return tag.value;
-    yield* requireBranchCheckout(stage);
-    yield* alchemy(
-      ["deploy", "--stage", stage, "--yes"],
-      "up",
-      valuesOf(variables),
-    );
-    const deployed = yield* findTag(websiteOf(stage));
-    if (Option.isNone(deployed))
-      return yield* new StageError({
-        message: `the first deploy of ${stage} made no ${websiteOf(stage)}`,
-      });
-    return deployed.value;
   },
 );
 
@@ -987,30 +759,6 @@ const awaitBuild = Effect.fn("DeployedStage.awaitBuild")(function* <
   return build;
 });
 
-const build = Effect.fn("DeployedStage.build")(function* (
-  stage: Deployed,
-  tag: string,
-) {
-  const started = yield* cf([
-    "builds",
-    "create",
-    tag,
-    "--branch",
-    branchOf(stage),
-  ]).pipe(Effect.flatMap(decodeJson(Build, "cf builds create")));
-  yield* Console.error(
-    `stage: started build ${started.build_uuid} of ${branchOf(stage)}; its log: ${logsOf(started)}`,
-  );
-  const done = yield* awaitBuild(
-    cf(["builds", "get", started.build_uuid]).pipe(
-      Effect.flatMap(decodeJson(Build, "cf builds get")),
-      Effect.map(Option.some),
-    ),
-    `build ${started.build_uuid} is gone`,
-  );
-  yield* Console.log(`${stage}: build ${done.build_uuid} succeeded`);
-});
-
 const listBuilds = (tag: string, count: number) =>
   cf(["builds", "list", "--worker", tag, "--per-page", String(count)]).pipe(
     Effect.flatMap(decodeJson(CommitBuilds, "cf builds list")),
@@ -1049,7 +797,173 @@ export const wait = Effect.fn("DeployedStage.wait")(function* (
   yield* Console.log(done.build_uuid);
 });
 
-// Runs from a laptop: the Builds API takes only a user API token.
+const gh = (args: readonly string[]) =>
+  runCommand("gh", args).pipe(
+    Effect.mapError((error) => new StageError({ message: error.message })),
+  );
+
+const exitCodeOf = (
+  command: string,
+  args: readonly string[],
+  env: Record.ReadonlyRecord<string, string | undefined> = {},
+) =>
+  Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
+    spawner.exitCode(
+      ChildProcess.make(command, [...args], {
+        cwd: app().root,
+        stdin: "ignore",
+        stdout: "inherit",
+        stderr: "inherit",
+        env,
+        extendEnv: true,
+      }),
+    ),
+  ).pipe(
+    Effect.mapError(() => new StageError({ message: `cannot run ${command}` })),
+  );
+
+const DeployRun = Schema.Struct({
+  databaseId: Schema.Number,
+  url: Schema.String,
+});
+type DeployRun = typeof DeployRun.Type;
+
+const listDeployRuns = (
+  repo: string,
+  stage: Deployed,
+  filter: readonly string[],
+) =>
+  gh([
+    "run",
+    "list",
+    "--repo",
+    repo,
+    "--workflow",
+    WORKFLOW,
+    "--branch",
+    branchOf(stage),
+    "--limit",
+    "20",
+    "--json",
+    "databaseId,url",
+    ...filter,
+  ]).pipe(Effect.flatMap(decodeJson(Schema.Array(DeployRun), "gh run list")));
+
+const RUN_POLL = Duration.seconds(5);
+const RUN_START_TIMEOUT = Duration.minutes(2);
+
+const awaitRun = Effect.fn("DeployedStage.awaitRun")(function* <R>(
+  repo: string,
+  find: Effect.Effect<Option.Option<DeployRun>, StageError, R>,
+  missing: string,
+) {
+  const found = yield* find.pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced(RUN_POLL),
+      until: Option.isSome,
+    }),
+    Effect.timeoutOrElse({ duration: RUN_START_TIMEOUT, orElse: () => find }),
+  );
+  if (Option.isNone(found)) return yield* new StageError({ message: missing });
+  const run = found.value;
+  yield* Console.error(
+    `stage: following run ${String(run.databaseId)}: ${run.url}`,
+  );
+  const exitCode = yield* exitCodeOf("gh", [
+    "run",
+    "watch",
+    String(run.databaseId),
+    "--repo",
+    repo,
+    "--exit-status",
+  ]);
+  if (exitCode !== ChildProcessSpawner.ExitCode(0))
+    return yield* new StageError({
+      message: `run ${String(run.databaseId)} failed; read gh run view ${String(run.databaseId)} --repo ${repo} --log-failed`,
+    });
+  return run;
+});
+
+const dispatch = Effect.fn("DeployedStage.dispatch")(function* (
+  repo: string,
+  stage: Deployed,
+) {
+  const dispatched = ["--event", "workflow_dispatch"];
+  const before = new Set(
+    (yield* listDeployRuns(repo, stage, dispatched)).map(
+      ({ databaseId }) => databaseId,
+    ),
+  );
+  yield* gh([
+    "workflow",
+    "run",
+    WORKFLOW,
+    "--repo",
+    repo,
+    "--ref",
+    branchOf(stage),
+  ]);
+  return yield* awaitRun(
+    repo,
+    listDeployRuns(repo, stage, dispatched).pipe(
+      Effect.map(Array.findFirst(({ databaseId }) => !before.has(databaseId))),
+    ),
+    `no run of ${WORKFLOW} on ${branchOf(stage)} started within ${Duration.format(RUN_START_TIMEOUT)} of the dispatch; see gh run list --repo ${repo} --workflow ${WORKFLOW}`,
+  );
+});
+
+/** GitHub dispatches only a workflow that the default branch, main, holds. */
+const requireWorkflow = Effect.fn("DeployedStage.requireWorkflow")(function* (
+  stage: Deployed,
+) {
+  const branches = Array.dedupe([branchOf(stage), "main"]);
+  yield* git(["fetch", "origin", ...branches]);
+  const wanted = workflowText(app().deployPathsIgnore).trim();
+  const problems = (yield* Effect.forEach(branches, (branch) =>
+    git(["show", `origin/${branch}:${WORKFLOW_PATH}`]).pipe(
+      Effect.map((text) =>
+        text === wanted
+          ? []
+          : [`origin/${branch} holds a ${WORKFLOW_PATH} that is not rigging's`],
+      ),
+      Effect.orElseSucceed(() => [`origin/${branch} lacks ${WORKFLOW_PATH}`]),
+    ),
+  )).flat();
+  if (problems.length > 0)
+    return yield* new StageError({
+      message: `${problems.join("; ")}. Run vp run stage workflow, commit the file and push it to ${branches.join(" and ")}, then rerun`,
+    });
+});
+
+/** `GITHUB_TOKEN` from the GitHub CLI, unless the shell already holds a token Alchemy reads. */
+const githubToken = Effect.fn("DeployedStage.githubToken")(function* () {
+  const held = yield* Effect.forEach(
+    ["GITHUB_ACCESS_TOKEN", "GITHUB_TOKEN"],
+    (name) => Config.option(Config.NonEmptyString(name)),
+  ).pipe(Effect.orDie);
+  if (held.some(Option.isSome)) return {};
+  const token = yield* gh(["auth", "token"]).pipe(
+    Effect.mapError(
+      () =>
+        new StageError({
+          message:
+            "gh auth token failed; run gh auth login: the CI stack writes the repository secret with that token, which needs the repo scope",
+        }),
+    ),
+  );
+  return { GITHUB_TOKEN: token.trim() };
+});
+
+const CI_STACK = path.join(
+  import.meta.dirname,
+  `ci-stack${path.extname(import.meta.filename)}`,
+);
+
+/**
+ * Runs from a laptop. Deploys the CI stack, which mints the stage's account-owned deploy token
+ * and writes its repository secret from `.env.<stage>`, then dispatches the deploy workflow on
+ * the stage's branch and follows the run. Every write converges, so rerunning it is safe.
+ */
 export const up = Effect.fn("DeployedStage.up")(function* (
   stage: Deployed,
   options: { readonly dryRun: boolean; readonly confirmed: boolean },
@@ -1060,49 +974,38 @@ export const up = Effect.fn("DeployedStage.up")(function* (
   if (!options.dryRun && stage === "production" && !options.confirmed)
     return yield* new StageError({
       message:
-        "up production writes production's configuration only with --confirm production",
+        "up production writes production's token and secret only with --confirm production",
     });
+  const stageEnv = yield* Result.match(serializeDotenv(valuesOf(variables)), {
+    onFailure: (unwritable) =>
+      Effect.fail(
+        new StageError({
+          message: `.env.${stage} holds ${unwritable.join(", ")}, whose value no dotenv can hold; remove a carriage return or one kind of quote`,
+        }),
+      ),
+    onSuccess: Effect.succeed,
+  });
+  yield* requireWorkflow(stage);
+  const { owner, name } = yield* githubRepo();
+  const repo = `${owner}/${name}`;
+  const env = {
+    RIGGING_STAGE_ENV: stageEnv,
+    RIGGING_CI_REPO: repo,
+    ...(yield* githubToken()),
+  };
+  const ciStack = ["--config", CI_STACK, "--stage", stage];
   if (options.dryRun) {
-    const token = yield* readBuildToken();
-    const tag = yield* findTag(websiteOf(stage));
-    const { config, steps } = yield* readPlan(
-      stage,
-      tag,
-      buildTokenOf(token.step),
-    );
-    const existing = Option.match(config, {
-      onNone: () => ({}),
-      onSome: ({ production_settings }) =>
-        production_settings.environment_variables,
-    });
-    const stale = staleVariables(variables, existing);
-    const writes = [
-      ...(token.step._tag === "Keep"
-        ? []
-        : [describeTokenWrite(token.name)(token.step)]),
-      ...(Option.isNone(tag)
-        ? [`first deploy of ${branchOf(stage)} from this checkout`]
-        : []),
-      ...steps.map(describeStep(stage)),
-      `set ${names}`,
-      ...(stale.length > 0 ? [`delete ${stale.join(", ")}`] : []),
-      `start a build of ${branchOf(stage)} and wait for it`,
-    ];
+    yield* alchemy(["plan", ...ciStack], "check", env);
     yield* Console.log(
-      `${stage}: up would\n${writes.map((write) => `  - ${write}`).join("\n")}`,
+      `${stage}: up would deploy ${app().name}-ci as planned, then dispatch ${WORKFLOW} on ${branchOf(stage)} and follow the run`,
     );
     return;
   }
-  const buildToken = yield* ensureBuildToken();
-  const tag = yield* ensureWebsite(stage, variables);
-  const config = yield* ensureBuild(stage, tag, buildToken);
-  yield* syncVariables(
-    tag,
-    variables,
-    config.production_settings.environment_variables,
+  yield* alchemy(["deploy", ...ciStack, "--yes"], "up", env);
+  const run = yield* dispatch(repo, stage);
+  yield* Console.log(
+    `${stage}: up; run ${String(run.databaseId)} deployed ${branchOf(stage)}`,
   );
-  yield* build(stage, tag);
-  yield* Console.log(`${stage}: up`);
 });
 
 const valuesOf = (variables: readonly StageVariable[]) =>
@@ -1121,21 +1024,7 @@ const alchemy = Effect.fn("DeployedStage.alchemy")(function* (
   run: StageRun,
   values: Record.ReadonlyRecord<string, string | undefined> = {},
 ) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const exitCode = yield* spawner
-    .exitCode(
-      ChildProcess.make("alchemy", [...args], {
-        cwd: app().root,
-        stdin: "ignore",
-        stdout: "inherit",
-        stderr: "inherit",
-        env: alchemyEnv(values, run),
-        extendEnv: true,
-      }),
-    )
-    .pipe(
-      Effect.mapError(() => new StageError({ message: "cannot run alchemy" })),
-    );
+  const exitCode = yield* exitCodeOf("alchemy", args, alchemyEnv(values, run));
   if (exitCode !== ChildProcessSpawner.ExitCode(0))
     return yield* new StageError({
       message: `alchemy ${args.join(" ")} exited ${String(exitCode)}`,
@@ -1537,7 +1426,9 @@ const upCommand = Command.make(
   {
     stage: stageArgument,
     dryRun: Flag.Boolean("dry-run").pipe(
-      Flag.withDescription("Read and print what up would write, names only"),
+      Flag.withDescription(
+        "Plan the CI stack and print what up would do, names only",
+      ),
       Flag.withDefault(false),
     ),
     confirm: Flag.String("confirm").pipe(
@@ -1549,13 +1440,10 @@ const upCommand = Command.make(
     up(stage, {
       dryRun,
       confirmed: Option.contains(confirm, "production"),
-    }).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.mapError(toUserError),
-    ),
+    }).pipe(Effect.mapError(toUserError)),
 ).pipe(
   Command.withDescription(
-    "Make the stage match .env.<stage>: the app's build token, rigging <app>, which it creates or updates, the Website (a first deploy from this checkout, clean and at the stage's branch on origin, when it has none), its canonical build configuration, the configuration's variables, and a build of the stage's branch.",
+    `Make GitHub Actions deploy the stage from .env.<stage>, once origin's stage branch and main hold ${WORKFLOW_PATH}: deploy the CI stack <app>-ci, which keeps the stage's account-owned API token, rigging <app> <stage>, and its repository secret, then dispatch the workflow on the stage's branch and follow the run.`,
   ),
 );
 

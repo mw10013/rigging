@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
@@ -14,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Redacted from "effect/Redacted";
@@ -42,7 +44,6 @@ import {
   check,
   deploy,
   destroy,
-  ensureWebsite,
   readBuildConfig,
   replacesWebsite,
   stageVariables,
@@ -501,6 +502,7 @@ esac
   git: `#!/bin/sh
 shift 2
 echo "$*" >> "$DEVKIT_FAKES/git.log"
+echo "git $*" >> "$DEVKIT_FAKES/calls.log"
 case "$*" in
   "status --porcelain") cat "$DEVKIT_FAKES/status" ;;
   "fetch origin "*) ;;
@@ -508,6 +510,10 @@ case "$*" in
   "rev-parse origin/"*) cat "$DEVKIT_FAKES/origin" ;;
   "remote get-url origin") echo "git@github.com:owner/baton.git" ;;
   "ls-remote origin main") printf 'c2\trefs/heads/main\n' ;;
+  "show origin/"*)
+    ref=\${2%%:*}
+    if [ -f "$DEVKIT_FAKES/workflow.\${ref#origin/}" ]; then cat "$DEVKIT_FAKES/workflow.\${ref#origin/}"
+    else echo "fatal: path does not exist in $ref" >&2; exit 128; fi ;;
   *) echo "unexpected git $*" >&2; exit 1 ;;
 esac
 `,
@@ -521,6 +527,9 @@ case "$1 $2" in
 esac
 echo "$*" > "$DEVKIT_FAKES/alchemy.args"
 echo "$DEVKIT_STAGE_RUN $API_KEY $API_SECRET" > "$DEVKIT_FAKES/alchemy.env"
+echo "alchemy $1" >> "$DEVKIT_FAKES/calls.log"
+printf '%s' "$RIGGING_STAGE_ENV" > "$DEVKIT_FAKES/stage-env"
+echo "$RIGGING_CI_REPO $GITHUB_TOKEN" > "$DEVKIT_FAKES/ci.env"
 if [ "$1" = destroy ]; then
   rm -f "$DEVKIT_FAKES/rows" "$DEVKIT_FAKES"/d1.*
   echo '[]' > "$DEVKIT_FAKES/scripts.json"
@@ -529,6 +538,22 @@ if [ "$1" = destroy ]; then
   exit 0
 fi
 cp "$DEVKIT_FAKES/deployed.json" "$DEVKIT_FAKES/scripts.json"
+`,
+  gh: `#!/bin/sh
+echo "gh $*" >> "$DEVKIT_FAKES/calls.log"
+case "$1 $2" in
+  "auth token")
+    if [ -f "$DEVKIT_FAKES/gh-token" ]; then cat "$DEVKIT_FAKES/gh-token"
+    else echo "You are not logged into any GitHub hosts" >&2; exit 1; fi ;;
+  "run list")
+    n=$(cat "$DEVKIT_FAKES/run-lists" 2>/dev/null || echo 0)
+    echo $((n + 1)) > "$DEVKIT_FAKES/run-lists"
+    if [ -f "$DEVKIT_FAKES/runs.$n.json" ]; then cat "$DEVKIT_FAKES/runs.$n.json"
+    else cat "$DEVKIT_FAKES/runs.json"; fi ;;
+  "workflow run") ;;
+  "run watch") exit "$(cat "$DEVKIT_FAKES/watch-exit" 2>/dev/null || echo 0)" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
 `,
 };
 
@@ -604,228 +629,12 @@ describe("readBuildConfig", () => {
   });
 });
 
-describe("ensureWebsite", () => {
-  const { dir, fake, read } = useFakes();
-  const checkout = (state: {
-    status?: string;
-    head?: string;
-    origin?: string;
-  }) => {
-    fs.writeFileSync(fake("status"), state.status ?? "");
-    fs.writeFileSync(fake("head"), state.head ?? "abc123\n");
-    fs.writeFileSync(fake("origin"), state.origin ?? "abc123\n");
-  };
-  const exit = variablesOf({ API_KEY: "key", API_SECRET: SECRET });
-  const variables = Exit.isSuccess(exit) ? exit.value : [];
-  const run = (stage: "staging" | "production") =>
-    Effect.runPromiseExit(
-      ensureWebsite(stage, variables).pipe(Effect.provide(NodeServices.layer)),
-    );
-
-  it("reaches only the fake alchemy", () => {
-    expect(
-      (process.env.PATH ?? "")
-        .split(":")
-        .filter((directory) => fs.existsSync(path.join(directory, "alchemy"))),
-    ).toStrictEqual([dir()]);
-  });
-
-  it("deploys a missing Website from a clean checkout at origin, values in the environment only", async () => {
-    checkout({});
-    const result = await run("staging");
-    expect(Exit.isSuccess(result) && result.value).toBe("tag-new");
-    expect(read("git.log")).toContain("fetch origin main");
-    expect(read("alchemy.args")).toBe("deploy --stage staging --yes\n");
-    expect(read("alchemy.env")).toBe(`up key ${SECRET}\n`);
-  });
-
-  it("checks production's checkout against origin/production", async () => {
-    checkout({});
-    fs.writeFileSync(fake("deployed.json"), website("production", "tag-prod"));
-    const result = await run("production");
-    expect(Exit.isSuccess(result) && result.value).toBe("tag-prod");
-    expect(read("git.log")).toContain("rev-parse origin/production");
-    expect(read("alchemy.args")).toBe("deploy --stage production --yes\n");
-  });
-
-  it("refuses a dirty checkout before deploying", async () => {
-    checkout({ status: " M src/app.ts\n" });
-    expect(failureOf(await run("staging"))).toContain(
-      "has uncommitted changes; commit or stash them",
-    );
-    expect(read("alchemy.args")).toBe("");
-  });
-
-  it("refuses a checkout that is not origin's branch", async () => {
-    checkout({ head: "abc123\n", origin: "def456\n" });
-    expect(failureOf(await run("staging"))).toContain(
-      "HEAD abc123 is not origin/main def456; check out main at origin/main (git switch main, then git pull --ff-only if behind or git push if ahead)",
-    );
-    expect(read("alchemy.args")).toBe("");
-  });
-
-  it("deploys nothing and reads no checkout when the Website exists", async () => {
-    fs.writeFileSync(fake("scripts.json"), website("staging", "tag-old"));
-    const result = await run("staging");
-    expect(Exit.isSuccess(result) && result.value).toBe("tag-old");
-    expect(read("git.log")).toBe("");
-    expect(read("alchemy.args")).toBe("");
-  });
-});
-
-describe("up and check", () => {
-  const { fake, read } = useFakes();
+const useApp = () => {
   const { name, root: workspace } = app();
-  const tokenName = `rigging ${name}`;
   const schemaModule = pathToFileURL(
     path.join(workspace, "node_modules/effect/dist/Schema.js"),
   ).href;
-  const API = "https://api.cloudflare.com/client/v4";
-  const MINTED = "minted-s3cr3t";
-  const groupId = (scope: string, group: string) => `${scope}/${group}`;
-  const grants = buildTokenGrants("account-1", "user-1");
-  const wantedOutOfOrder = grants
-    .toReversed()
-    .map(({ scope, resource, names }) => ({
-      effect: "allow",
-      resources: { [resource]: "*" },
-      permission_groups: names
-        .toReversed()
-        .map((group) => ({ id: groupId(scope, group) })),
-    }));
-  interface ApiToken {
-    readonly id: string;
-    readonly name: string;
-    readonly policies: unknown;
-  }
-  interface BuildTokenRecord {
-    readonly build_token_uuid: string;
-    readonly build_token_name: string;
-    readonly cloudflare_token_id: string;
-  }
   let root = "";
-  let requests: {
-    readonly method: string;
-    readonly url: string;
-    readonly authorization: string | null;
-    readonly body: unknown;
-  }[] = [];
-  let refuse: (method: string, url: string) => boolean = () => false;
-  let groups: { id: string; name: string; scopes: string[] }[] = [];
-  const registered: BuildTokenRecord = {
-    build_token_uuid: TOKEN,
-    build_token_name: tokenName,
-    cloudflare_token_id: "token-0",
-  };
-  let records: BuildTokenRecord[] = [];
-  let tokens: ApiToken[] = [];
-  let env: Record<string, string> = {};
-  let printed: string[] = [];
-  const result = (value: unknown) =>
-    Response.json({ success: true, errors: [], result: value });
-  const page = (items: readonly unknown[], params: URLSearchParams) => {
-    const size = Number(params.get("per_page") ?? "20");
-    const start = (Number(params.get("page") ?? "1") - 1) * size;
-    return result(items.slice(start, start + size));
-  };
-  const cloudflare = (method: string, url: URL, body: unknown) => {
-    const route = `${method} ${url.pathname.replace("/client/v4", "")}`;
-    const [, id = ""] = /\/tokens\/(?<id>[^/]+)$/u.exec(route) ?? [];
-    switch (route) {
-      case "GET /user/tokens/permission_groups": {
-        return result(groups);
-      }
-      case "GET /user": {
-        return result({ id: "user-1" });
-      }
-      case "GET /user/tokens": {
-        return page(tokens, url.searchParams);
-      }
-      case "GET /accounts/account-1/builds/tokens": {
-        return page(records, url.searchParams);
-      }
-      case "POST /user/tokens": {
-        const minted = {
-          ...(body as Omit<ApiToken, "id">),
-          id: "token-minted",
-        };
-        tokens.push(minted);
-        return result({ ...minted, value: MINTED });
-      }
-      case "POST /accounts/account-1/builds/tokens": {
-        records.push({
-          ...(body as BuildTokenRecord),
-          build_token_uuid: TOKEN,
-        });
-        return result({ build_token_uuid: TOKEN });
-      }
-      case `PUT /user/tokens/${id}`: {
-        tokens = tokens.map((token) =>
-          token.id === id ? { ...(body as ApiToken), id } : token,
-        );
-        return result({ id });
-      }
-      case `DELETE /user/tokens/${id}`: {
-        tokens = tokens.filter((token) => token.id !== id);
-        return result({ id });
-      }
-      case `DELETE /accounts/account-1/builds/tokens/${id}`: {
-        records = records.filter((record) => record.build_token_uuid !== id);
-        return result(null);
-      }
-      case "PATCH /accounts/account-1/builds/workers/tag-old": {
-        return result(null);
-      }
-      default: {
-        return Response.json(
-          { success: false, errors: [{ code: 7003, message: route }] },
-          { status: 404 },
-        );
-      }
-    }
-  };
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
-    const text = await request.text();
-    const body: unknown = text === "" ? undefined : JSON.parse(text);
-    requests.push({
-      method: request.method,
-      url: request.url,
-      authorization: request.headers.get("authorization"),
-      body,
-    });
-    if (refuse(request.method, request.url))
-      return Response.json(
-        {
-          success: false,
-          errors: [
-            {
-              code: 9109,
-              message: "Unauthorized to access requested resource",
-            },
-          ],
-        },
-        { status: 403 },
-      );
-    return cloudflare(request.method, new URL(request.url), body);
-  };
-  const writes = () => requests.filter(({ method }) => method !== "GET");
-  const provide = (effect: ReturnType<typeof up>) =>
-    Effect.runPromiseExit(
-      effect.pipe(
-        Effect.provide(FetchHttpClient.layer),
-        Effect.provideService(FetchHttpClient.Fetch, fetch),
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
-        Effect.provide(NodeServices.layer),
-        Effect.provideService(Console.Console, {
-          ...console,
-          log: (line: string) => printed.push(line),
-          error: (line: string) => printed.push(line),
-        }),
-      ),
-    );
-  const run = (dryRun = false) =>
-    provide(up("staging", { dryRun, confirmed: false }));
   const FIELDS = `import * as Schema from ${JSON.stringify(schemaModule)};
 export default Schema.Struct({
   API_KEY: Schema.NonEmptyString,
@@ -833,38 +642,102 @@ export default Schema.Struct({
   CONTROL_TOKEN: Schema.optional(Schema.Redacted(Schema.String)),
 });
 `;
-  const stageEnv = (source: string) => {
-    fs.writeFileSync(path.join(root, "stacks/stage-env.ts"), source);
-  };
 
   beforeEach(() => {
-    requests = [];
-    printed = [];
-    refuse = () => false;
-    groups = grants.flatMap(({ scope, names }) =>
-      names.flatMap((group) => [
-        {
-          id: `decoy/${group}`,
-          name: group,
-          scopes: ["com.cloudflare.edge.r2.bucket"],
-        },
-        { id: groupId(scope, group), name: group, scopes: [scope] },
-      ]),
-    );
-    records = [registered];
-    tokens = [{ id: "token-0", name: tokenName, policies: wantedOutOfOrder }];
-    env = {
-      CLOUDFLARE_API_TOKEN: "api-token",
-      CLOUDFLARE_ACCOUNT_ID: "account-1",
-    };
     root = fs.mkdtempSync(path.join(os.tmpdir(), "rigging-app-"));
     fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name }));
     fs.mkdirSync(path.join(root, "stacks"));
-    fs.writeFileSync(
-      path.join(root, ".env.staging"),
-      `API_KEY=key\nAPI_SECRET=${SECRET}\nCONTROL_TOKEN=\n`,
-    );
+    fs.writeFileSync(path.join(root, "stacks/stage-env.ts"), FIELDS);
+    for (const stage of ["staging", "production"])
+      fs.writeFileSync(
+        path.join(root, `.env.${stage}`),
+        `API_KEY=key\nAPI_SECRET=${SECRET}\nCONTROL_TOKEN=\n`,
+      );
     vi.spyOn(process, "cwd").mockReturnValue(root);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  return {
+    name,
+    schemaModule,
+    write: (file: string, text: string) => {
+      fs.writeFileSync(path.join(root, file), text);
+    },
+  };
+};
+
+const printing = (printed: string[]) =>
+  Effect.provideService(Console.Console, {
+    ...console,
+    log: (line: string) => printed.push(line),
+    error: (line: string) => printed.push(line),
+  });
+
+describe("check", () => {
+  const { fake } = useFakes();
+  const { name } = useApp();
+  const tokenName = `rigging ${name}`;
+  const groupId = (scope: string, group: string) => `${scope}/${group}`;
+  const grants = buildTokenGrants("account-1", "user-1");
+  const wanted = grants.map(({ scope, resource, names }) => ({
+    effect: "allow",
+    resources: { [resource]: "*" },
+    permission_groups: names.map((group) => ({ id: groupId(scope, group) })),
+  }));
+  let records: unknown[] = [];
+  let tokens: unknown[] = [];
+  const result = (value: unknown) =>
+    Response.json({ success: true, errors: [], result: value });
+  const fetch: typeof globalThis.fetch = (input, init) => {
+    const request = new Request(input, init);
+    const route = new URL(request.url).pathname.replace("/client/v4", "");
+    if (request.method !== "GET")
+      return Promise.resolve(Response.json({}, { status: 405 }));
+    return Promise.resolve(
+      Match.value(route).pipe(
+        Match.when("/user/tokens/permission_groups", () =>
+          result(
+            grants.flatMap(({ scope, names }) =>
+              names.map((group) => ({
+                id: groupId(scope, group),
+                name: group,
+                scopes: [scope],
+              })),
+            ),
+          ),
+        ),
+        Match.when("/user", () => result({ id: "user-1" })),
+        Match.when("/user/tokens", () => result(tokens)),
+        Match.when("/accounts/account-1/builds/tokens", () => result(records)),
+        Match.orElse(() => Response.json({}, { status: 404 })),
+      ),
+    );
+  };
+  const checked = () => {
+    const printed: string[] = [];
+    return Effect.runPromiseExit(
+      check("staging").pipe(
+        Effect.provide(FetchHttpClient.layer),
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({
+              CLOUDFLARE_API_TOKEN: "api-token",
+              CLOUDFLARE_ACCOUNT_ID: "account-1",
+            }),
+          ),
+        ),
+        Effect.provide(NodeServices.layer),
+        printing(printed),
+      ),
+    );
+  };
+
+  beforeEach(() => {
     fs.writeFileSync(fake("scripts.json"), website("staging", "tag-old"));
     fs.writeFileSync(
       fake("config.json"),
@@ -873,213 +746,12 @@ export default Schema.Struct({
           production_settings: {
             environment_variables: {
               API_KEY: { is_secret: false },
-              OLD: { is_secret: true },
+              API_SECRET: { is_secret: true },
             },
           },
         }),
       ),
     );
-    stageEnv(FIELDS);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    fs.rmSync(root, { recursive: true, force: true });
-  });
-
-  it("sets the file's variables on the build configuration through the API, deletes the ones it lacks, and builds", async () => {
-    const result = await run();
-    expect(failureOf(result)).toBe("");
-    expect(writes()).toStrictEqual([
-      {
-        method: "PATCH",
-        url: `${API}/accounts/account-1/builds/workers/tag-old`,
-        authorization: "Bearer api-token",
-        body: {
-          production_settings: {
-            environment_variables: {
-              API_KEY: { value: "key", is_secret: false },
-              API_SECRET: { value: SECRET, is_secret: true },
-              OLD: null,
-            },
-          },
-        },
-      },
-    ]);
-    expect(read("build.args")).toBe("builds create tag-old --branch main\n");
-  });
-
-  it("creates the build token rigging <app> with rigging's permissions, deleting a stray one of its name, and a rerun keeps it", async () => {
-    records = [];
-    tokens = [
-      { id: "token-stray", name: tokenName, policies: [] },
-      { id: "token-other", name: "someone else's", policies: [] },
-    ];
-    const first = await run();
-    expect(failureOf(first)).toBe("");
-    const [deleted, minted, register] = writes();
-    expect(deleted).toMatchObject({
-      method: "DELETE",
-      url: `${API}/user/tokens/token-stray`,
-    });
-    expect(minted).toMatchObject({ method: "POST", url: `${API}/user/tokens` });
-    expect(minted?.body).toMatchObject({ name: tokenName });
-    const policies = (minted?.body as { policies?: unknown } | undefined)
-      ?.policies;
-    expect(policies).toHaveLength(3);
-    expect(policies).toContainEqual({
-      effect: "allow",
-      resources: { "com.cloudflare.api.account.zone.*": "*" },
-      permission_groups: [
-        { id: "com.cloudflare.api.account.zone/Workers Routes Write" },
-        { id: "com.cloudflare.api.account.zone/SSL and Certificates Write" },
-      ],
-    });
-    expect(policies).toContainEqual(
-      expect.objectContaining({
-        resources: { "com.cloudflare.api.user.user-1": "*" },
-      }),
-    );
-    expect(policies).toContainEqual(
-      expect.objectContaining({
-        resources: { "com.cloudflare.api.account.account-1": "*" },
-        permission_groups: expect.arrayContaining([
-          { id: "com.cloudflare.api.account/D1 Write" },
-          { id: "com.cloudflare.api.account/Workers Scripts Write" },
-        ]) as unknown,
-      }),
-    );
-    expect(JSON.stringify(policies)).not.toContain("decoy/");
-    expect(register).toStrictEqual({
-      method: "POST",
-      url: `${API}/accounts/account-1/builds/tokens`,
-      authorization: "Bearer api-token",
-      body: {
-        build_token_name: tokenName,
-        build_token_secret: MINTED,
-        cloudflare_token_id: "token-minted",
-      },
-    });
-    expect(tokens.map(({ id }) => id)).toStrictEqual([
-      "token-other",
-      "token-minted",
-    ]);
-    expect(printed).toContain(`stage: did create the build token ${tokenName}`);
-    expect(printed.join("\n")).not.toContain(MINTED);
-    requests = [];
-    expect(failureOf(await run())).toBe("");
-    expect(writes().map(({ method, url }) => `${method} ${url}`)).toStrictEqual(
-      [`PATCH ${API}/accounts/account-1/builds/workers/tag-old`],
-    );
-  });
-
-  it("replaces a Builds record whose API token is gone", async () => {
-    records = [{ ...registered, build_token_uuid: "uuid-dead" }];
-    tokens = [];
-    expect(failureOf(await run())).toBe("");
-    expect(
-      writes()
-        .slice(0, 3)
-        .map(({ method, url }) => `${method} ${url}`),
-    ).toStrictEqual([
-      `DELETE ${API}/accounts/account-1/builds/tokens/uuid-dead`,
-      `POST ${API}/user/tokens`,
-      `POST ${API}/accounts/account-1/builds/tokens`,
-    ]);
-  });
-
-  it("updates the token's permissions in place, keeping its Builds record", async () => {
-    tokens = [
-      { id: "token-0", name: tokenName, policies: wantedOutOfOrder.slice(1) },
-    ];
-    expect(failureOf(await run())).toBe("");
-    const [updated] = writes();
-    expect(updated).toMatchObject({
-      method: "PUT",
-      url: `${API}/user/tokens/token-0`,
-      body: { name: tokenName },
-    });
-    expect(
-      (updated?.body as { policies?: unknown } | undefined)?.policies,
-    ).toHaveLength(3);
-    expect(
-      records.map(({ build_token_uuid }) => build_token_uuid),
-    ).toStrictEqual([TOKEN]);
-    expect(printed).toContain(
-      `stage: did update the build token ${tokenName}'s permissions`,
-    );
-  });
-
-  it("finds the token past the first page of the user's API tokens", async () => {
-    tokens = [
-      ...Array.from({ length: 60 }, (_, index) => ({
-        id: `other-${String(index)}`,
-        name: `other ${String(index)}`,
-        policies: [],
-      })),
-      ...tokens,
-    ];
-    expect(failureOf(await run())).toBe("");
-    expect(writes().map(({ method }) => method)).toStrictEqual(["PATCH"]);
-  });
-
-  it("names the build token, never a secret, and deploys nothing when Cloudflare refuses to create it", async () => {
-    records = [];
-    tokens = [];
-    fs.writeFileSync(fake("scripts.json"), "[]");
-    refuse = (method, url) => method === "POST" && url === `${API}/user/tokens`;
-    const message = failureOf(await run());
-    expect(message).toContain(
-      `cannot create the build token ${tokenName}: the Cloudflare API answered 403 [9109] Unauthorized to access requested resource`,
-    );
-    expect(message).not.toContain("api-token");
-    expect(records).toStrictEqual([]);
-    expect(read("alchemy.args")).toBe("");
-    expect(read("build.args")).toBe("");
-  });
-
-  it("names a permission Cloudflare does not offer in its scope before any write or deploy", async () => {
-    groups = groups.filter(
-      ({ id }) => id !== groupId("com.cloudflare.api.account", "D1 Write"),
-    );
-    fs.writeFileSync(fake("scripts.json"), "[]");
-    fs.writeFileSync(fake("status"), "");
-    fs.writeFileSync(fake("head"), "abc123\n");
-    fs.writeFileSync(fake("origin"), "abc123\n");
-    expect(failureOf(await run())).toContain(
-      `the build token ${tokenName} needs permissions Cloudflare does not offer: D1 Write (com.cloudflare.api.account)`,
-    );
-    expect(writes()).toStrictEqual([]);
-    expect(read("alchemy.args")).toBe("");
-  });
-
-  it("refuses two Builds records named for the app, naming both", async () => {
-    records = [registered, { ...registered, build_token_uuid: "uuid-2" }];
-    expect(failureOf(await run())).toContain(
-      `Workers Builds holds 2 build tokens named ${tokenName} (${TOKEN}, uuid-2)`,
-    );
-    expect(writes()).toStrictEqual([]);
-  });
-
-  it("prints the token's creation and the configuration's new token on a dry run, and writes nothing", async () => {
-    records = [];
-    tokens = [];
-    expect(failureOf(await run(true))).toBe("");
-    const shown = printed.join("\n");
-    expect(shown).toContain(`  - create the build token ${tokenName}\n`);
-    expect(shown).toContain(
-      "  - update build_token_uuid on the staging build configuration\n",
-    );
-    expect(writes()).toStrictEqual([]);
-    expect(read("build.args")).toBe("");
-  });
-
-  it("prints nothing about a token that matches on a dry run", async () => {
-    expect(failureOf(await run(true))).toBe("");
-    expect(printed.join("\n")).not.toContain("build token");
-  });
-
-  it("check reports a missing token and a token whose permissions differ, writing nothing", async () => {
     fs.writeFileSync(
       fake("builds.json"),
       JSON.stringify([
@@ -1091,10 +763,22 @@ export default Schema.Struct({
         },
       ]),
     );
-    const checked = () => provide(check("staging"));
-    tokens = [
-      { id: "token-0", name: tokenName, policies: wantedOutOfOrder.slice(1) },
+    records = [
+      {
+        build_token_uuid: TOKEN,
+        build_token_name: tokenName,
+        cloudflare_token_id: "token-0",
+      },
     ];
+    tokens = [{ id: "token-0", name: tokenName, policies: wanted }];
+  });
+
+  it("passes a canonical build configuration whose token and variables match", async () => {
+    expect(failureOf(await checked())).toBe("");
+  });
+
+  it("reports a missing token and a token whose permissions differ", async () => {
+    tokens = [{ id: "token-0", name: tokenName, policies: wanted.slice(1) }];
     expect(failureOf(await checked())).toContain(
       `the build token ${tokenName}'s permissions differ from rigging's`,
     );
@@ -1105,59 +789,214 @@ export default Schema.Struct({
     expect(missing).toContain(
       "it needs to update build_token_uuid on the staging build configuration",
     );
-    expect(writes()).toStrictEqual([]);
+  });
+});
+
+describe("up", () => {
+  const { fake, read } = useFakes();
+  const { name, schemaModule, write } = useApp();
+  const ciStack = path.join(import.meta.dirname, "ci-stack.ts");
+  const runOf = (id: number) => ({
+    databaseId: id,
+    url: `https://github.com/owner/baton/actions/runs/${String(id)}`,
+  });
+  const committed = (branch: string, text = workflowText([])) => {
+    fs.writeFileSync(fake(`workflow.${branch}`), text);
+  };
+  const calls = () => read("calls.log").trimEnd().split("\n");
+
+  const runUp = (
+    stage: "staging" | "production",
+    options: { readonly dryRun?: boolean; readonly confirmed?: boolean } = {},
+    env: Record<string, string> = {},
+  ) => {
+    const printed: string[] = [];
+    return Effect.runPromiseExit(
+      up(stage, {
+        dryRun: options.dryRun ?? false,
+        confirmed: options.confirmed ?? false,
+      }).pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
+        Effect.provide(NodeServices.layer),
+        printing(printed),
+      ),
+    ).then((exit) => ({ exit, printed: printed.join("\n") }));
+  };
+
+  beforeEach(() => {
+    fs.writeFileSync(fake("gh-token"), "gh-token-1\n");
+    fs.writeFileSync(fake("runs.0.json"), JSON.stringify([runOf(1)]));
+    fs.writeFileSync(fake("runs.json"), JSON.stringify([runOf(2), runOf(1)]));
+    committed("main");
   });
 
-  it("names Cloudflare's error, never a value, and builds nothing when the API refuses the variables", async () => {
-    refuse = (method) => method === "PATCH";
-    const message = failureOf(await run());
-    expect(message).toContain(
-      "the Cloudflare API answered 403 [9109] Unauthorized to access requested resource",
+  it("deploys the CI stack with the stage's values, the repository and the GitHub CLI's token, then dispatches the workflow on main and follows the run it started", async () => {
+    const { exit, printed } = await runUp("staging");
+    expect(failureOf(exit)).toBe("");
+    expect(read("alchemy.args")).toBe(
+      `deploy --config ${ciStack} --stage staging --yes\n`,
     );
-    expect(message).not.toContain(SECRET);
-    expect(message).not.toContain("api-token");
-    expect(read("build.args")).toBe("");
-  });
-
-  it("names a missing CLOUDFLARE_ACCOUNT_ID before any request", async () => {
-    env = { CLOUDFLARE_API_TOKEN: "api-token" };
-    expect(failureOf(await run())).toContain(
-      "CLOUDFLARE_ACCOUNT_ID is not set",
-    );
-    expect(requests).toStrictEqual([]);
-  });
-
-  it("writes the build watch path excludes package.json declares", async () => {
-    fs.writeFileSync(
-      path.join(root, "package.json"),
-      JSON.stringify({
-        name,
-        rigging: { deployPathsIgnore: ["main.journal", "years/*"] },
-      }),
-    );
-    // The fake keeps serving the old configuration, so up reports it still drifts after the update.
-    expect(failureOf(await run())).toContain("update path_excludes");
-    expect(JSON.parse(read("settings.json"))).toMatchObject({
-      production_settings: { path_excludes: ["main.journal", "years/*"] },
+    expect(fs.existsSync(ciStack)).toBe(true);
+    expect(read("alchemy.env").split(" ")[0]).toBe("up");
+    expect(parseEnv(read("stage-env"))).toStrictEqual({
+      API_KEY: "key",
+      API_SECRET: SECRET,
     });
+    expect(read("ci.env")).toBe("owner/baton gh-token-1\n");
+    expect(calls()).toStrictEqual([
+      "git fetch origin main",
+      "git show origin/main:.github/workflows/rigging-deploy.yml",
+      "git remote get-url origin",
+      "gh auth token",
+      "alchemy deploy",
+      "gh run list --repo owner/baton --workflow rigging-deploy.yml --branch main --limit 20 --json databaseId,url --event workflow_dispatch",
+      "gh workflow run rigging-deploy.yml --repo owner/baton --ref main",
+      "gh run list --repo owner/baton --workflow rigging-deploy.yml --branch main --limit 20 --json databaseId,url --event workflow_dispatch",
+      "gh run watch 2 --repo owner/baton --exit-status",
+    ]);
+    expect(printed).toContain("staging: up; run 2 deployed main");
+    expect(printed).not.toContain(SECRET);
   });
 
-  it("refuses a stage-env module without a default export", async () => {
-    stageEnv("export const fields = {};\n");
-    expect(failureOf(await run())).toContain(
-      "must export a Schema.Struct of the stage's fields as its default",
+  it("keeps a GitHub token the shell already holds", async () => {
+    const { exit } = await runUp(
+      "staging",
+      {},
+      { GITHUB_TOKEN: "shell-token" },
     );
-    expect(requests).toStrictEqual([]);
+    expect(failureOf(exit)).toBe("");
+    expect(calls()).not.toContain("gh auth token");
   });
 
-  it("refuses a stage-env module whose default is a schema but no Struct", async () => {
-    stageEnv(
+  it("refuses, before any write, when origin's main lacks rigging's workflow or holds another", async () => {
+    for (const workflow of [undefined, workflowText(["docs/**"])]) {
+      fs.rmSync(fake("workflow.main"));
+      if (workflow !== undefined) committed("main", workflow);
+      const { exit } = await runUp("staging");
+      expect(failureOf(exit)).toContain(
+        workflow === undefined
+          ? "origin/main lacks .github/workflows/rigging-deploy.yml"
+          : "origin/main holds a .github/workflows/rigging-deploy.yml that is not rigging's",
+      );
+      expect(failureOf(exit)).toContain(
+        "Run vp run stage workflow, commit the file and push it to main, then rerun",
+      );
+      expect(read("alchemy.args")).toBe("");
+      expect(calls()).not.toContain(
+        "gh workflow run rigging-deploy.yml --repo owner/baton --ref main",
+      );
+      committed("main");
+    }
+  });
+
+  it("writes production only with --confirm production, and only once origin's production and main both hold the workflow", async () => {
+    committed("production");
+    const unconfirmed = await runUp("production");
+    expect(failureOf(unconfirmed.exit)).toContain(
+      "up production writes production's token and secret only with --confirm production",
+    );
+    expect(read("calls.log")).toBe("");
+    fs.rmSync(fake("workflow.main"));
+    expect(
+      failureOf((await runUp("production", { confirmed: true })).exit),
+    ).toContain(
+      "origin/main lacks .github/workflows/rigging-deploy.yml. Run vp run stage workflow, commit the file and push it to production and main",
+    );
+    expect(read("alchemy.args")).toBe("");
+    committed("main");
+    const { exit, printed } = await runUp("production", { confirmed: true });
+    expect(failureOf(exit)).toBe("");
+    expect(read("alchemy.args")).toBe(
+      `deploy --config ${ciStack} --stage production --yes\n`,
+    );
+    expect(calls()).toContain(
+      "gh workflow run rigging-deploy.yml --repo owner/baton --ref production",
+    );
+    expect(printed).toContain("production: up; run 2 deployed production");
+  });
+
+  it("plans the CI stack on a dry run with the check run, names only, and deploys and dispatches nothing", async () => {
+    const { exit, printed } = await runUp("staging", { dryRun: true });
+    expect(failureOf(exit)).toBe("");
+    expect(read("alchemy.args")).toBe(
+      `plan --config ${ciStack} --stage staging\n`,
+    );
+    expect(read("alchemy.env").split(" ")[0]).toBe("check");
+    expect(
+      calls().filter(
+        (call) => call.startsWith("gh run") || call.startsWith("gh workflow"),
+      ),
+    ).toStrictEqual([]);
+    expect(printed).toContain(
+      `staging: up would deploy ${name}-ci as planned, then dispatch rigging-deploy.yml on main and follow the run`,
+    );
+  });
+
+  it("fails naming the run and its log when the run fails", async () => {
+    fs.writeFileSync(fake("watch-exit"), "1");
+    expect(failureOf((await runUp("staging")).exit)).toContain(
+      "run 2 failed; read gh run view 2 --repo owner/baton --log-failed",
+    );
+  });
+
+  it("fails naming the GitHub CLI's login when it has no token, before any write", async () => {
+    fs.rmSync(fake("gh-token"));
+    expect(failureOf((await runUp("staging")).exit)).toContain(
+      "gh auth token failed; run gh auth login",
+    );
+    expect(read("alchemy.args")).toBe("");
+  });
+
+  it("names a value no dotenv can hold, never the value, and writes nothing", async () => {
+    write(".env.staging", `API_KEY="x'y\`z\nAPI_SECRET=${SECRET}\n`);
+    const message = failureOf((await runUp("staging")).exit);
+    expect(message).toContain(
+      ".env.staging holds API_KEY, whose value no dotenv can hold",
+    );
+    expect(message).not.toContain("x'y");
+    expect(read("calls.log")).toBe("");
+  });
+
+  it("refuses a stage-env module without a default export, or whose default is no Struct", async () => {
+    for (const source of [
+      "export const fields = {};\n",
       `import * as Schema from ${JSON.stringify(schemaModule)};\nexport default Schema.String;\n`,
-    );
-    expect(failureOf(await run())).toContain(
-      "must export a Schema.Struct of the stage's fields as its default",
-    );
+    ]) {
+      write("stacks/stage-env.ts", source);
+      expect(failureOf((await runUp("staging")).exit)).toContain(
+        "must export a Schema.Struct of the stage's fields as its default",
+      );
+    }
+    expect(read("calls.log")).toBe("");
   });
+
+  effectIt.effect(
+    "fails naming the workflow when no run starts after the dispatch",
+    () =>
+      Effect.gen(function* () {
+        fs.writeFileSync(fake("runs.json"), JSON.stringify([runOf(1)]));
+        const fiber = yield* Effect.forkChild(
+          up("staging", { dryRun: false, confirmed: false }).pipe(
+            Effect.provide(
+              ConfigProvider.layer(ConfigProvider.fromEnvRecord({})),
+            ),
+            Effect.provide(NodeServices.layer),
+            printing([]),
+            Effect.exit,
+          ),
+        );
+        while (fiber.pollUnsafe() === undefined) {
+          yield* Effect.promise(() => sleep(10));
+          yield* TestClock.adjust(Duration.seconds(30));
+        }
+        expect(failureOf(yield* Fiber.join(fiber))).toContain(
+          "no run of rigging-deploy.yml on main started within 2m of the dispatch",
+        );
+        expect(calls()).not.toContain(
+          "gh run watch 1 --repo owner/baton --exit-status",
+        );
+      }),
+  );
 });
 
 describe("wait", () => {
