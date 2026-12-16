@@ -39,11 +39,7 @@ const ACCOUNT = "com.cloudflare.api.account";
 
 const ZONE = "com.cloudflare.api.account.zone";
 
-/**
- * What a deploy of an app stack needs. An account-owned token holds no user-scope group. Account
- * API Tokens Write lets a deploy mint the tokens Alchemy derives scoped credentials from, such as
- * `Cloudflare.R2.S3Credentials`, so it can also mint a token with any account permission.
- */
+/** What a deploy of an app stack needs. An account-owned token holds no user-scope group. */
 export const DEPLOY_TOKEN_GRANTS = [
   {
     scope: ACCOUNT,
@@ -70,7 +66,6 @@ export const DEPLOY_TOKEN_GRANTS = [
       "Workers Scripts Write",
       "Account Settings Read",
       "Access: Apps and Policies Write",
-      "Account API Tokens Write",
     ],
   },
   {

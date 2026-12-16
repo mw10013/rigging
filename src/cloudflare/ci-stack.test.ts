@@ -60,11 +60,9 @@ describe("deployTokenPolicies", () => {
     });
   });
 
-  it("lets a deploy mint account tokens, as Cloudflare.R2.S3Credentials does", () => {
-    const [account] = policies;
-    expect(account?.permissionGroups).toContainEqual({
-      id: "5bc3f8b21c554832afc660159ab75fa4",
-    });
+  it("holds no group that manages tokens, which Cloudflare refuses on a token another token mints", () => {
+    for (const { names } of DEPLOY_TOKEN_GRANTS)
+      for (const name of names) expect(name).not.toMatch(/API Tokens/u);
   });
 });
 
