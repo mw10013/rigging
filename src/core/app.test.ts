@@ -34,6 +34,7 @@ describe("app", () => {
       root: path.join(repository, "apps/web"),
       name: "web",
       deployPathsIgnore: [],
+      s3Credentials: {},
     });
   });
 
@@ -42,11 +43,13 @@ describe("app", () => {
       root: path.join(repository, "apps/web"),
       name: "web",
       deployPathsIgnore: [],
+      s3Credentials: {},
     });
     expect(app(path.join(repository, "docs"))).toEqual({
       root: repository,
       name: "monorepo",
       deployPathsIgnore: [],
+      s3Credentials: {},
     });
   });
 
@@ -64,6 +67,70 @@ describe("app", () => {
       "main.journal",
       "years/**",
     ]);
+  });
+
+  describe("s3Credentials", () => {
+    const appWith = (rigging: unknown) => {
+      const directory = fs.mkdtempSync(path.join(scratch, "credentials-"));
+      fs.mkdirSync(path.join(directory, ".git"));
+      fs.writeFileSync(
+        path.join(directory, "package.json"),
+        JSON.stringify({ name: "biz", rigging }),
+      );
+      return () => app(directory);
+    };
+
+    it("reads each variable's access and per-stage buckets", () => {
+      const s3Credentials = {
+        UPLOAD_PROBE_S3: {
+          access: "write",
+          buckets: { staging: "biz-staging-upload-probe" },
+        },
+        ARCHIVE_S3: {
+          access: "read-write",
+          buckets: {
+            staging: "biz-archive-staging",
+            production: "biz-archive",
+          },
+        },
+      };
+      expect(appWith({ s3Credentials })().s3Credentials).toStrictEqual(
+        s3Credentials,
+      );
+    });
+
+    it("defaults to none", () => {
+      expect(appWith({ deployPathsIgnore: [] })().s3Credentials).toStrictEqual(
+        {},
+      );
+    });
+
+    it("refuses a name that is not UPPER_SNAKE or that rigging's own variables use, naming it", () => {
+      for (const name of [
+        "upload_s3",
+        "UPLOAD-S3",
+        "_UPLOAD",
+        "CLOUDFLARE_S3",
+        "RIGGING_S3",
+        "DEVKIT_STAGE_RUN",
+      ]) {
+        const read = appWith({
+          s3Credentials: {
+            OK_S3: { access: "read", buckets: {} },
+            [name]: { access: "read", buckets: {} },
+          },
+        });
+        expect(read).toThrow(`rigging.s3Credentials names ${name}:`);
+      }
+    });
+
+    it("refuses an unknown access or an invalid bucket name", () => {
+      for (const credential of [
+        { access: "admin", buckets: {} },
+        { access: "read", buckets: { staging: "Upper_Case" } },
+      ])
+        expect(appWith({ s3Credentials: { UPLOAD_S3: credential } })).toThrow();
+    });
   });
 
   it("defaults to the working directory", () => {

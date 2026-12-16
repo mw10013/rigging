@@ -8,7 +8,9 @@ import { app } from "#rigging/core/app.ts";
 import ciStack, {
   DEPLOY_TOKEN_GRANTS,
   deployTokenPolicies,
+  stageSecretDotenv,
 } from "./ci-stack.ts";
+import { parseDotenv } from "./dotenv.ts";
 
 const groupOf = (id: string) =>
   Cloudflare.ApiToken.PERMISSION_GROUPS.find((group) => group.id === id);
@@ -63,6 +65,48 @@ describe("deployTokenPolicies", () => {
   it("holds no group that manages tokens, which Cloudflare refuses on a token another token mints", () => {
     for (const { names } of DEPLOY_TOKEN_GRANTS)
       for (const name of names) expect(name).not.toMatch(/API Tokens/u);
+  });
+});
+
+describe("stageSecretDotenv", () => {
+  const base = {
+    stageEnv: { ACCESS_TEAM_NAME: "team" },
+    apiToken: "deploy-token",
+    accountId: "account-1",
+  };
+
+  it("holds only the stage's values and the deploy credentials for an app that declares no S3 credentials", () => {
+    expect(
+      parseDotenv(
+        Result.getOrThrow(stageSecretDotenv({ ...base, s3Credentials: [] })),
+      ),
+    ).toStrictEqual({
+      ACCESS_TEAM_NAME: "team",
+      CLOUDFLARE_API_TOKEN: "deploy-token",
+      CLOUDFLARE_ACCOUNT_ID: "account-1",
+    });
+  });
+
+  it("round-trips each minted S3 credential's JSON as its variable", () => {
+    const json = JSON.stringify({
+      endpoint: "https://account-1.r2.cloudflarestorage.com",
+      bucketName: "app-staging-uploads",
+      region: "auto",
+      accessKeyId: "id",
+      secretAccessKey: "secret",
+    });
+    expect(
+      parseDotenv(
+        Result.getOrThrow(
+          stageSecretDotenv({ ...base, s3Credentials: [["UPLOAD_S3", json]] }),
+        ),
+      ),
+    ).toStrictEqual({
+      ACCESS_TEAM_NAME: "team",
+      UPLOAD_S3: json,
+      CLOUDFLARE_API_TOKEN: "deploy-token",
+      CLOUDFLARE_ACCOUNT_ID: "account-1",
+    });
   });
 });
 

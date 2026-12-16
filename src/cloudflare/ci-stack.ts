@@ -4,10 +4,13 @@
  * `<app>-ci`, so an app holds no stack file for it. Per stage it holds:
  *
  * - an account-owned API token, `rigging <app> <stage>`, with {@link DEPLOY_TOKEN_GRANTS};
+ * - for each of the app's `rigging.s3Credentials` with a bucket on the stage, an account-owned API
+ *   token, `rigging <app> <stage> <VARIABLE>`, that holds only that bucket's object permissions;
  * - the repository secret {@link secretOf}, the dotenv `rigging stage deploy` reads: the stage's
- *   values from `RIGGING_STAGE_ENV` with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+ *   values from `RIGGING_STAGE_ENV` with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and each
+ *   S3 credential's JSON.
  *
- * Neither is retained, so destroying the stage revokes the token and deletes the secret.
+ * None is retained, so destroying the stage revokes the tokens and deletes the secret.
  * `RIGGING_CI_REPO` names the repository as `owner/name`.
  *
  * @module
@@ -32,6 +35,12 @@ import {
   stageState,
 } from "./deployed-stack.ts";
 import { parseDotenv, serializeDotenv } from "./dotenv.ts";
+import {
+  s3CredentialPolicies,
+  s3CredentialsValue,
+  s3CredentialTokenOf,
+  stageS3Credentials,
+} from "./s3-credentials.ts";
 import { Deployed } from "./stage.ts";
 import { deployTokenOf, secretOf } from "./workflow.ts";
 
@@ -109,6 +118,28 @@ export const deployTokenPolicies = (
   );
 };
 
+/**
+ * The stage secret's dotenv: the stage's values, each S3 credential the CI stack minted as its
+ * variable, and the deploy token with its account. `rigging stage deploy` reads it back.
+ */
+export const stageSecretDotenv = ({
+  stageEnv,
+  s3Credentials,
+  apiToken,
+  accountId,
+}: {
+  readonly stageEnv: Record<string, string>;
+  readonly s3Credentials: readonly (readonly [string, string])[];
+  readonly apiToken: string;
+  readonly accountId: string;
+}) =>
+  serializeDotenv({
+    ...stageEnv,
+    ...Object.fromEntries(s3Credentials),
+    CLOUDFLARE_API_TOKEN: apiToken,
+    CLOUDFLARE_ACCOUNT_ID: accountId,
+  });
+
 const REPOSITORY = /^(?<owner>[^/\s]+)\/(?<name>[^/\s]+)$/u;
 
 export default Alchemy.Stack(
@@ -135,18 +166,43 @@ export default Alchemy.Stack(
       accountId,
       policies: yield* Effect.fromResult(deployTokenPolicies(accountId)),
     });
+    const credentials = yield* Effect.forEach(
+      stageS3Credentials(app().s3Credentials, stage),
+      (credential) =>
+        Cloudflare.ApiToken.AccountApiToken(
+          `S3Credentials_${credential.variable}`,
+          {
+            name: s3CredentialTokenOf(app().name, stage, credential.variable),
+            accountId,
+            policies: s3CredentialPolicies(accountId, credential),
+          },
+        ).pipe(
+          Effect.map((credentialToken) =>
+            Output.all(credentialToken.tokenId, credentialToken.value).pipe(
+              Output.map(([id, value]): readonly [string, string] => [
+                credential.variable,
+                s3CredentialsValue(accountId, credential.bucketName, {
+                  id,
+                  value: Redacted.value(value),
+                }),
+              ]),
+            ),
+          ),
+        ),
+    );
     yield* GitHub.Secret("StageSecret", {
       owner,
       repository: name,
       name: secretOf(stage),
-      value: token.value.pipe(
-        Output.map((value) =>
+      value: Output.all(token.value, Output.all(...credentials)).pipe(
+        Output.map(([value, s3Credentials]) =>
           Redacted.make(
             Result.getOrThrowWith(
-              serializeDotenv({
-                ...stageEnv,
-                CLOUDFLARE_API_TOKEN: Redacted.value(value),
-                CLOUDFLARE_ACCOUNT_ID: accountId,
+              stageSecretDotenv({
+                stageEnv,
+                s3Credentials,
+                apiToken: Redacted.value(value),
+                accountId,
               }),
               (names) => new Error(`no dotenv can hold ${names.join(", ")}`),
             ),

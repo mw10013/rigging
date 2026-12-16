@@ -36,6 +36,7 @@ import {
   type StageFields,
 } from "./deployed-stack.ts";
 import { parseDotenv, serializeDotenv } from "./dotenv.ts";
+import { s3CredentialsValue, stageS3Credentials } from "./s3-credentials.ts";
 import {
   branchOf,
   Deployed,
@@ -141,6 +142,26 @@ const loadStageFields = Effect.fn("DeployedStage.loadStageFields")(
   },
 );
 
+/**
+ * Refuses a variable that `package.json`'s `rigging.s3Credentials` declares and the stage's fields
+ * or `file` also hold: rigging mints its value, so neither may set it.
+ */
+const requireNoS3CredentialClash = Effect.fn(
+  "DeployedStage.requireNoS3CredentialClash",
+)(function* (
+  fields: StageFields,
+  file: Record.ReadonlyRecord<string, string>,
+  source: string,
+) {
+  const clashing = Record.keys(app().s3Credentials).filter(
+    (name) => Record.has(fields.fields, name) || Record.has(file, name),
+  );
+  if (clashing.length > 0)
+    return yield* new StageError({
+      message: `${source} or ${STAGE_ENV_MODULE} holds ${clashing.join(", ")}, which package.json's rigging.s3Credentials declares; rigging mints its value, so remove it from them`,
+    });
+});
+
 const readStageFile = Effect.fn("DeployedStage.readStageFile")(function* (
   stage: Deployed,
 ) {
@@ -154,7 +175,9 @@ const readStageFile = Effect.fn("DeployedStage.readStageFile")(function* (
           new StageError({ message: `cannot read ${name} at ${app().root}` }),
       ),
     );
-  return yield* stageVariables(fields, parseDotenv(text), name);
+  const file = parseDotenv(text);
+  yield* requireNoS3CredentialClash(fields, file, name);
+  return yield* stageVariables(fields, file, name);
 });
 
 const workerExists = Effect.fn("DeployedStage.workerExists")(function* (
@@ -537,6 +560,11 @@ export const up = Effect.fn("DeployedStage.up")(function* (
   const variables = yield* readStageFile(stage);
   const names = variables.map(({ name }) => name).join(", ");
   yield* Console.log(`${stage}: .env.${stage} holds ${names}`);
+  const credentials = stageS3Credentials(app().s3Credentials, stage);
+  if (credentials.length > 0)
+    yield* Console.log(
+      `${stage}: rigging mints S3 credentials ${credentials.map(({ variable, access, bucketName }) => `${variable} (${access} on ${bucketName})`).join(", ")}`,
+    );
   if (!options.dryRun && stage === "production" && !options.confirmed)
     return yield* new StageError({
       message:
@@ -595,11 +623,47 @@ const maskCommands = (values: readonly string[]): readonly string[] =>
     .filter((value) => value !== "")
     .map((value) => `::add-mask::${escapeCommandData(value)}`);
 
+const S3CredentialsSecret = Schema.fromJsonString(
+  Schema.Struct({ secretAccessKey: Schema.NonEmptyString }),
+);
+
+/**
+ * The stage's S3 credentials in `values`, each with its value and the secret access key inside it.
+ * Each one `package.json`'s `rigging.s3Credentials` declares for `stage` must be there, as `up`
+ * writes it.
+ */
+const s3CredentialVariables = Effect.fn("DeployedStage.s3CredentialVariables")(
+  function* (stage: Deployed, values: Record.ReadonlyRecord<string, string>) {
+    const names = stageS3Credentials(app().s3Credentials, stage).map(
+      ({ variable }) => variable,
+    );
+    const missing = names.filter((name) => !values[name]);
+    if (missing.length > 0)
+      return yield* new StageError({
+        message: `${STAGE_ENV} lacks ${missing.join(", ")}, which package.json's rigging.s3Credentials declares for ${stage}; run vp run stage up ${stage}`,
+      });
+    return yield* Effect.forEach(names, (name) => {
+      const value = values[name] ?? "";
+      return Schema.decodeUnknownEffect(S3CredentialsSecret)(value).pipe(
+        Effect.map(({ secretAccessKey }) => ({ name, value, secretAccessKey })),
+        Effect.mapError(
+          () =>
+            new StageError({
+              message: `${STAGE_ENV} holds ${name}, which is not S3 credentials; run vp run stage up ${stage}`,
+            }),
+        ),
+      );
+    });
+  },
+);
+
 /**
  * The CI entry point: deploys `stage` with the dotenv in {@link STAGE_ENV}: the Cloudflare
- * credentials, then the app's fields, validated against {@link STAGE_ENV_MODULE}. Before anything
- * else prints, it masks the API token and each secret field's value in the log; plain fields and
- * the account id stay readable. The guard admits it only in GitHub Actions on the stage's branch.
+ * credentials, the S3 credentials `package.json`'s `rigging.s3Credentials` declares, then the
+ * app's fields, validated against {@link STAGE_ENV_MODULE}. Before anything else prints, it masks
+ * the API token, each S3 credential and its secret access key, and each secret field's value in
+ * the log; plain fields and the account id stay readable. The guard admits it only in GitHub
+ * Actions on the stage's branch.
  */
 export const deploy = Effect.fn("DeployedStage.deploy")(function* (
   stage: Deployed,
@@ -623,14 +687,21 @@ export const deploy = Effect.fn("DeployedStage.deploy")(function* (
         ...(accountId ? [] : ["CLOUDFLARE_ACCOUNT_ID"]),
       ].join(" and ")}, the Cloudflare credentials alchemy deploys with`,
     });
+  const fields = yield* loadStageFields();
+  yield* requireNoS3CredentialClash(fields, {}, STAGE_ENV);
+  const s3Credentials = yield* s3CredentialVariables(stage, values);
   const variables = yield* stageVariables(
-    yield* loadStageFields(),
-    values,
+    fields,
+    Record.filter(values, (_, name) => !Record.has(app().s3Credentials, name)),
     STAGE_ENV,
   );
   yield* Console.log(
     maskCommands([
       apiToken,
+      ...s3Credentials.flatMap(({ value, secretAccessKey }) => [
+        value,
+        secretAccessKey,
+      ]),
       ...variables
         .filter(({ secret }) => secret)
         .map(({ value }) => Redacted.value(value)),
@@ -638,6 +709,10 @@ export const deploy = Effect.fn("DeployedStage.deploy")(function* (
   );
   yield* alchemy(["deploy", "--stage", stage, "--yes"], "deploy", {
     ...valuesOf(variables),
+    ...Record.fromIterableWith(s3Credentials, ({ name, value }) => [
+      name,
+      value,
+    ]),
     CLOUDFLARE_API_TOKEN: apiToken,
     CLOUDFLARE_ACCOUNT_ID: accountId,
     [STAGE_ENV]: undefined,
@@ -697,6 +772,25 @@ export const runProblem = (
 const describeRun = ({ databaseId, headSha, status, conclusion }: DeployRun) =>
   `run ${String(databaseId)} of ${headSha} ${status === "completed" ? conclusion : status}`;
 
+/**
+ * Stand-ins for the stage's S3 credentials, which only the repository secret holds, so the app's
+ * plan can read each variable: the real endpoint and bucket with a placeholder key.
+ */
+const s3CredentialPlaceholders = Effect.fn(
+  "DeployedStage.s3CredentialPlaceholders",
+)(function* (stage: Deployed) {
+  const credentials = stageS3Credentials(app().s3Credentials, stage);
+  if (credentials.length === 0) return {};
+  const account = yield* accountId;
+  return Record.fromIterableWith(credentials, ({ variable, bucketName }) => [
+    variable,
+    s3CredentialsValue(account, bucketName, {
+      id: "rigging-check",
+      value: "rigging-check",
+    }),
+  ]);
+});
+
 export const check = Effect.fn("DeployedStage.check")(function* (
   stage: Deployed,
 ) {
@@ -710,7 +804,14 @@ export const check = Effect.fn("DeployedStage.check")(function* (
     problems.push(
       `${app().name}-ci differs from .env.${stage} or rigging's token; run vp run stage up ${stage}`,
     );
-  if (Option.isNone(yield* plan(["--stage", stage], valuesOf(variables))))
+  if (
+    Option.isNone(
+      yield* plan(["--stage", stage], {
+        ...valuesOf(variables),
+        ...(yield* s3CredentialPlaceholders(stage)),
+      }),
+    )
+  )
     problems.push("the plan fails");
   const latest = Array.head(yield* listDeployRuns(ci.repo, stage, []));
   if (Option.isSome(latest))

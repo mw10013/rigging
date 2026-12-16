@@ -45,6 +45,7 @@ import {
   wait,
   writeWorkflow,
 } from "./deployed-stage.ts";
+import { s3CredentialsValue } from "./s3-credentials.ts";
 import { workflowText } from "./workflow.ts";
 
 const Fields = Schema.Struct({
@@ -175,6 +176,7 @@ case "$1 $2" in
 esac
 echo "$*" >> "$DEVKIT_FAKES/alchemy.args"
 echo "$DEVKIT_STAGE_RUN $API_KEY $API_SECRET" >> "$DEVKIT_FAKES/alchemy.env"
+[ -n "$UPLOAD_S3" ] && printf '%s' "$UPLOAD_S3" > "$DEVKIT_FAKES/upload-s3"
 echo "alchemy $1" >> "$DEVKIT_FAKES/calls.log"
 case "$*" in *--config*) stack=ci ;; *) stack=app ;; esac
 if [ "$stack" = ci ]; then
@@ -294,6 +296,14 @@ export default Schema.Struct({
   };
 };
 
+const S3_CREDENTIALS = {
+  UPLOAD_S3: { access: "write", buckets: { staging: "baton-uploads" } },
+  ARCHIVE_S3: { access: "read", buckets: { production: "baton-archive" } },
+};
+
+const withS3Credentials = (name: string) =>
+  JSON.stringify({ name, rigging: { s3Credentials: S3_CREDENTIALS } });
+
 const printing = (printed: string[]) =>
   Effect.provideService(Console.Console, {
     ...console,
@@ -365,13 +375,13 @@ describe("runProblem", () => {
 
 describe("check", () => {
   const { fake, read } = useFakes();
-  const { name } = useApp();
+  const { name, write } = useApp();
   const ciStack = path.join(import.meta.dirname, "ci-stack.ts");
-  const checked = () => {
+  const checked = (env: Record<string, string> = {}) => {
     const printed: string[] = [];
     return Effect.runPromiseExit(
       check("staging").pipe(
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
         Effect.provide(NodeServices.layer),
         printing(printed),
       ),
@@ -409,6 +419,22 @@ describe("check", () => {
       `staging: the workflow is rigging's, ${name}-ci matches .env.staging and the plan succeeds`,
     );
     expect(printed).not.toContain(SECRET);
+  });
+
+  it("plans the app stack with a placeholder for each S3 credential the stage has a bucket for, since only the secret holds the minted value", async () => {
+    write("package.json", withS3Credentials(name));
+    const { exit } = await checked({ CLOUDFLARE_ACCOUNT_ID: "account-1" });
+    expect(failureOf(exit)).toBe("");
+    expect(read("upload-s3")).toBe(
+      s3CredentialsValue("account-1", "baton-uploads", {
+        id: "rigging-check",
+        value: "rigging-check",
+      }),
+    );
+    expect(parseEnv(read("stage-env"))).toStrictEqual({
+      API_KEY: "key",
+      API_SECRET: SECRET,
+    });
   });
 
   it("passes while the latest run is unfinished, pointing at stage wait", async () => {
@@ -536,6 +562,55 @@ describe("up", () => {
     expect(printed).toContain("staging: up; run 2 deployed main");
     expect(printed).not.toContain(SECRET);
   });
+
+  it("names the S3 credentials the CI stack mints for the stage, and none it has no bucket for", async () => {
+    write("package.json", withS3Credentials(name));
+    const { exit, printed } = await runUp("staging");
+    expect(failureOf(exit)).toBe("");
+    expect(printed).toContain(
+      "staging: rigging mints S3 credentials UPLOAD_S3 (write on baton-uploads)",
+    );
+    expect(printed).not.toContain("ARCHIVE_S3");
+  });
+
+  for (const [where, variable, arrange] of [
+    [
+      ".env.<stage>",
+      "UPLOAD_S3",
+      () => {
+        write(
+          ".env.staging",
+          `API_KEY=key\nAPI_SECRET=${SECRET}\nUPLOAD_S3=${SECRET}\n`,
+        );
+      },
+    ],
+    [
+      "the stage's fields",
+      "ARCHIVE_S3",
+      () => {
+        write(
+          "stacks/stage-env.ts",
+          `import * as Schema from ${JSON.stringify(schemaModule)};
+export default Schema.Struct({
+  API_KEY: Schema.NonEmptyString,
+  API_SECRET: Schema.Redacted(Schema.String),
+  ARCHIVE_S3: Schema.optional(Schema.String),
+});
+`,
+        );
+      },
+    ],
+  ] as const)
+    it(`refuses, before any write, a declared S3 credential that ${where} also holds, naming it and never a value`, async () => {
+      write("package.json", withS3Credentials(name));
+      arrange();
+      const { exit } = await runUp("staging");
+      expect(failureOf(exit)).toContain(
+        `.env.staging or stacks/stage-env.ts holds ${variable}, which package.json's rigging.s3Credentials declares`,
+      );
+      expect(failureOf(exit)).not.toContain(SECRET);
+      expect(read("calls.log")).toBe("");
+    });
 
   it("keeps a GitHub token the shell already holds", async () => {
     const { exit } = await runUp(
@@ -906,7 +981,7 @@ describe("destroy", () => {
           `Durable Object namespace ${name}-website-production_Actor`,
           "Secret: Alchemy.Random, state only",
           "alchemy destroy --stage production",
-          `alchemy destroy of ${name}-ci --stage production, which revokes the API token rigging ${name} production and deletes the repository secret RIGGING_PRODUCTION`,
+          `alchemy destroy of ${name}-ci --stage production, which revokes the API token rigging ${name} production and the S3 credential tokens named after it and deletes the repository secret RIGGING_PRODUCTION`,
         ])
           expect(printed).toContain(shown);
         expect(printed).not.toContain("other_Actor");
@@ -1205,6 +1280,81 @@ export default Schema.Struct({
       expect(failureOf(result)).toContain(`RIGGING_STAGE_ENV ${problem}`);
       expect(events).toStrictEqual([]);
     }
+  });
+
+  describe("with S3 credentials", () => {
+    const UPLOAD_S3 = JSON.stringify({
+      endpoint: "https://account-1.r2.cloudflarestorage.com",
+      bucketName: "baton-uploads",
+      region: "auto",
+      accessKeyId: "token-id",
+      secretAccessKey: "s3-secret-access-key",
+    });
+    beforeEach(() => {
+      fs.writeFileSync(
+        path.join(root, "package.json"),
+        withS3Credentials(name),
+      );
+    });
+
+    it("takes the stage's declared credentials as rigging's, not the app's fields, masks each value and its secret access key, and deploys with them", async () => {
+      const { result, events } = await run({
+        RIGGING_STAGE_ENV: `${DOTENV}\nUPLOAD_S3='${UPLOAD_S3}'`,
+      });
+      expect(failureOf(result)).toBe("");
+      const [masks, spawned] = events;
+      expect(typeof masks === "string" && masks.split("\n")).toEqual(
+        expect.arrayContaining([
+          "::add-mask::cf-token",
+          `::add-mask::${UPLOAD_S3}`,
+          "::add-mask::s3-secret-access-key",
+        ]),
+      );
+      expect(typeof spawned === "object" && spawned.env).toMatchObject({
+        UPLOAD_S3,
+        API_KEY: "key",
+      });
+    });
+
+    it("fails naming a declared credential the secret lacks or holds unreadable, pointing at stage up, printing and spawning nothing", async () => {
+      for (const [extra, problem] of [
+        [
+          "",
+          "RIGGING_STAGE_ENV lacks UPLOAD_S3, which package.json's rigging.s3Credentials declares for staging; run vp run stage up staging",
+        ],
+        ["UPLOAD_S3=", "RIGGING_STAGE_ENV lacks UPLOAD_S3,"],
+        [
+          `UPLOAD_S3=${SECRET}`,
+          "RIGGING_STAGE_ENV holds UPLOAD_S3, which is not S3 credentials; run vp run stage up staging",
+        ],
+      ] as const) {
+        const { result, events } = await run({
+          RIGGING_STAGE_ENV: `${DOTENV}\n${extra}`,
+        });
+        expect(failureOf(result)).toContain(problem);
+        expect(failureOf(result)).not.toContain(SECRET);
+        expect(events).toStrictEqual([]);
+      }
+    });
+
+    it("refuses a declared credential the stage's fields also declare", async () => {
+      fs.writeFileSync(
+        path.join(root, "stacks/stage-env.ts"),
+        fs
+          .readFileSync(path.join(root, "stacks/stage-env.ts"), "utf8")
+          .replace(
+            "API_KEY:",
+            "UPLOAD_S3: Schema.optional(Schema.String),\n  API_KEY:",
+          ),
+      );
+      const { result, events } = await run({
+        RIGGING_STAGE_ENV: `${DOTENV}\nUPLOAD_S3='${UPLOAD_S3}'`,
+      });
+      expect(failureOf(result)).toContain(
+        "RIGGING_STAGE_ENV or stacks/stage-env.ts holds UPLOAD_S3, which package.json's rigging.s3Credentials declares",
+      );
+      expect(events).toStrictEqual([]);
+    });
   });
 
   it("fails when alchemy deploy exits non-zero, after masking", async () => {
