@@ -14,6 +14,10 @@ export const WORKFLOW_PATH = `.github/workflows/${WORKFLOW}`;
 export const secretOf = (stage: Deployed) =>
   `RIGGING_${stage.toUpperCase()}` as const;
 
+/** The account-owned API token the stage deploys with, which the CI stack mints. */
+export const deployTokenOf = (app: string, stage: Deployed) =>
+  `rigging ${app} ${stage}`;
+
 /** `pathsIgnore` is `paths-ignore`, in GitHub's glob syntax. */
 export const workflowText = (pathsIgnore: readonly string[]) => `\
 # Written by rigging stage workflow from package.json. Change rigging.deployPathsIgnore there and rerun it.

@@ -33,7 +33,7 @@ import {
 } from "./deployed-stack.ts";
 import { parseDotenv, serializeDotenv } from "./dotenv.ts";
 import { Deployed } from "./stage.ts";
-import { secretOf } from "./workflow.ts";
+import { deployTokenOf, secretOf } from "./workflow.ts";
 
 const ACCOUNT = "com.cloudflare.api.account";
 
@@ -131,7 +131,7 @@ export default Alchemy.Stack(
     );
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
     const token = yield* Cloudflare.ApiToken.AccountApiToken("DeployToken", {
-      name: `rigging ${app().name} ${stage}`,
+      name: deployTokenOf(app().name, stage),
       accountId,
       policies: yield* Effect.fromResult(deployTokenPolicies(accountId)),
     });
