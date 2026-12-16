@@ -90,7 +90,7 @@ would do.
 
 `up` needs these:
 
-- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, with Account API Tokens Edit to mint the
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, with Account API Tokens Write (the dashboard's Edit) to mint the
   account token.
 - A GitHub token with the `repo` scope, from `GITHUB_TOKEN`, `GITHUB_ACCESS_TOKEN` or
   `gh auth token`.
