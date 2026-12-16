@@ -8,6 +8,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import {
+  AlchemyCommand,
   alchemyCommandOf,
   checkStageEnv,
   deployedRunRefusal,
@@ -19,7 +20,7 @@ import {
   type StageFieldEnv,
   UnsafeNukeRefusedError,
 } from "./deployed-stack.ts";
-import { STAGE_RUN, StageRun } from "./stage.ts";
+import { branchOf, Deployed, STAGE_RUN, StageRun } from "./stage.ts";
 
 const Fields = Schema.Struct({
   API_KEY: Schema.NonEmptyString,
@@ -147,48 +148,99 @@ describe("alchemyCommandOf", () => {
 });
 
 describe("deployedRunRefusal", () => {
-  const builds = (branch: string) => ({
-    WORKERS_CI: "1",
-    WORKERS_CI_BRANCH: branch,
+  const actions = (ref: string) => ({
+    GITHUB_ACTIONS: "true",
+    GITHUB_REF_NAME: ref,
+  });
+  const admitted: Record<
+    StageRun,
+    Partial<Record<Deployed, AlchemyCommand>>
+  > = {
+    check: { staging: "plan", production: "plan" },
+    deploy: { staging: "deploy", production: "deploy" },
+    destroy: { staging: "destroy", production: "destroy" },
+    reset: { staging: "destroy" },
+    up: { staging: "deploy", production: "deploy" },
+  };
+  const commands = [...AlchemyCommand.literals, undefined] as const;
+
+  it("admits each run only its own command on its own stages", () => {
+    for (const run of StageRun.literals)
+      for (const stage of Deployed.literals)
+        for (const command of commands) {
+          const env = { [STAGE_RUN]: run, ...actions(branchOf(stage)) };
+          expect(
+            Option.isNone(deployedRunRefusal(stage, command, env)),
+            `${run} ${String(command)} ${stage}`,
+          ).toBe(command !== undefined && admitted[run][stage] === command);
+        }
   });
 
-  it("allows Workers Builds' deploy on the stage's branch", () => {
-    expect(
-      deployedRunRefusal("staging", "deploy", builds("main")),
-    ).toStrictEqual(Option.none());
-    expect(
-      deployedRunRefusal("production", "deploy", builds("production")),
-    ).toStrictEqual(Option.none());
+  it("admits a deploy only in GitHub Actions on the stage's branch", () => {
+    const cases = [
+      ["staging", {}, "not outside GitHub Actions: push to main"],
+      ["staging", { GITHUB_REF_NAME: "main" }, "not outside GitHub Actions"],
+      [
+        "staging",
+        { GITHUB_ACTIONS: "false", GITHUB_REF_NAME: "main" },
+        "not outside GitHub Actions",
+      ],
+      ["staging", actions("production"), "not GitHub Actions on production"],
+      ["staging", { GITHUB_ACTIONS: "true" }, "not GitHub Actions on (no ref)"],
+      [
+        "production",
+        actions("main"),
+        "deploys only from GitHub Actions on production, not GitHub Actions on main: push to production",
+      ],
+      ["staging", actions("main"), undefined],
+      ["production", actions("production"), undefined],
+    ] as const;
+    for (const [stage, env, refusal] of cases) {
+      const result = deployedRunRefusal(stage, "deploy", {
+        [STAGE_RUN]: "deploy",
+        ...env,
+      });
+      if (refusal === undefined) expect(result).toStrictEqual(Option.none());
+      else expect(Option.getOrThrow(result)).toContain(refusal);
+    }
+  });
+
+  it("admits every other run outside GitHub Actions", () => {
+    for (const run of StageRun.literals.filter((run) => run !== "deploy"))
+      for (const stage of Deployed.literals) {
+        const command = admitted[run][stage];
+        if (command !== undefined)
+          expect(
+            deployedRunRefusal(stage, command, { [STAGE_RUN]: run }),
+          ).toStrictEqual(Option.none());
+      }
   });
 
   it("takes a ProcessEnv that declares a named variable, as @types/node 25 does", () => {
-    const env: { TZ?: string; [name: string]: string | undefined } =
-      builds("main");
+    const env: { TZ?: string; [name: string]: string | undefined } = {
+      [STAGE_RUN]: "deploy",
+      ...actions("main"),
+    };
     expect(deployedRunRefusal("staging", "deploy", env)).toStrictEqual(
       Option.none(),
     );
   });
 
-  it("refuses a build of another branch", () => {
-    expect(
-      Option.getOrThrow(
-        deployedRunRefusal("production", "deploy", builds("main")),
-      ),
-    ).toContain("deploys from branch production, not main");
-  });
-
-  it("refuses a hand-run deploy or plan on a laptop, naming the commands to use", () => {
-    for (const command of ["deploy", "plan"] as const) {
-      const refusal = Option.getOrThrow(
-        deployedRunRefusal("production", command, {}),
-      );
-      expect(refusal).toContain("push to production");
-      expect(refusal).toContain("vp run stage check production");
-    }
+  it("refuses a hand-run deploy or plan, in GitHub Actions or not, naming the push and the plan command", () => {
+    for (const env of [{}, actions("production")])
+      for (const command of ["deploy", "plan"] as const) {
+        const refusal = Option.getOrThrow(
+          deployedRunRefusal("production", command, env),
+        );
+        expect(refusal).toContain(
+          "production deploys from GitHub Actions on push to production",
+        );
+        expect(refusal).toContain("vp run stage check production");
+      }
   });
 
   it("refuses a hand-run destroy, naming the commands that destroy", () => {
-    for (const stage of ["staging", "production"] as const)
+    for (const stage of Deployed.literals)
       expect(
         Option.getOrThrow(deployedRunRefusal(stage, "destroy", {})),
       ).toContain(
@@ -196,63 +248,24 @@ describe("deployedRunRefusal", () => {
       );
   });
 
-  it("lets each run reason run only its own commands", () => {
-    const allowed = [
-      ["check", "plan", "production"],
-      ["destroy", "destroy", "staging"],
-      ["destroy", "destroy", "production"],
-      ["reset", "destroy", "staging"],
-      ["up", "deploy", "staging"],
-      ["up", "deploy", "production"],
-    ] as const;
-    for (const [run, command, stage] of allowed)
+  it("refuses a reason the CLI never sets, the retired Workers Builds run included", () => {
+    for (const run of ["1", "builds"])
       expect(
-        deployedRunRefusal(stage, command, { [STAGE_RUN]: run }),
-      ).toStrictEqual(Option.none());
-    const refused = [
-      ["reset", "deploy", "staging"],
-      ["check", "deploy", "staging"],
-      ["check", "destroy", "staging"],
-      ["reset", "plan", "staging"],
-      ["up", "plan", "production"],
-      ["up", "destroy", "staging"],
-      ["destroy", "deploy", "production"],
-      ["destroy", "plan", "staging"],
-      ["reset", "destroy", "production"],
-    ] as const;
-    for (const [run, command, stage] of refused)
-      expect(
-        Option.isSome(deployedRunRefusal(stage, command, { [STAGE_RUN]: run })),
-      ).toBe(true);
-  });
-
-  it("lets only the destroy run destroy production", () => {
-    for (const env of [
-      {},
-      builds("production"),
-      ...StageRun.literals
-        .filter((run) => run !== "destroy")
-        .map((run) => ({ [STAGE_RUN]: run })),
-    ])
-      expect(
-        Option.isSome(deployedRunRefusal("production", "destroy", env)),
-      ).toBe(true);
-    expect(
-      deployedRunRefusal("production", "destroy", { [STAGE_RUN]: "destroy" }),
-    ).toStrictEqual(Option.none());
-  });
-
-  it("refuses a run that names no Alchemy command, and a reason the CLI never sets", () => {
+        Option.getOrThrow(
+          deployedRunRefusal("staging", "deploy", {
+            [STAGE_RUN]: run,
+            ...actions("main"),
+          }),
+        ),
+      ).toContain("Only vp run stage sets it");
     expect(
       Option.isSome(
-        deployedRunRefusal("staging", undefined, { [STAGE_RUN]: "reset" }),
+        deployedRunRefusal("staging", "deploy", {
+          WORKERS_CI: "1",
+          WORKERS_CI_BRANCH: "main",
+        }),
       ),
     ).toBe(true);
-    expect(
-      Option.getOrThrow(
-        deployedRunRefusal("staging", "plan", { [STAGE_RUN]: "1" }),
-      ),
-    ).toContain("Only vp run stage sets it");
   });
 });
 
@@ -265,8 +278,8 @@ const withRun = <A, E, R>(
     Effect.sync(() => {
       const saved = { env: { ...process.env }, argv: process.argv };
       for (const name of [
-        "WORKERS_CI",
-        "WORKERS_CI_BRANCH",
+        "GITHUB_ACTIONS",
+        "GITHUB_REF_NAME",
         STAGE_RUN,
         ...Object.keys(Fields.fields),
       ])

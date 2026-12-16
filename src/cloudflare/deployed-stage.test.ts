@@ -15,8 +15,11 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import {
   afterEach,
@@ -37,6 +40,7 @@ import {
   buildTokenPlan,
   canonicalBuild,
   check,
+  deploy,
   destroy,
   ensureWebsite,
   readBuildConfig,
@@ -1471,4 +1475,187 @@ describe("destroy", () => {
         expect(read("alchemy.args")).toBe("");
       }),
   );
+});
+
+describe("deploy", () => {
+  const { name, root: workspace } = app();
+  const schemaModule = pathToFileURL(
+    path.join(workspace, "node_modules/effect/dist/Schema.js"),
+  ).href;
+  let root = "";
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "rigging-app-"));
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name }));
+    fs.mkdirSync(path.join(root, "stacks"));
+    fs.writeFileSync(
+      path.join(root, "stacks/stage-env.ts"),
+      `import * as Schema from ${JSON.stringify(schemaModule)};
+export default Schema.Struct({
+  API_KEY: Schema.NonEmptyString,
+  REGION: Schema.String,
+  API_SECRET: Schema.Redacted(Schema.String),
+  PEM: Schema.Redacted(Schema.String),
+  CONTROL_TOKEN: Schema.optional(Schema.Redacted(Schema.String)),
+});
+`,
+    );
+    vi.spyOn(process, "cwd").mockReturnValue(root);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  interface Spawned {
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly env: Record<string, unknown>;
+  }
+  const run = (env: Record<string, string>, exitCode = 0) => {
+    const events: (string | Spawned)[] = [];
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.sync(() => {
+        if (command._tag === "StandardCommand")
+          events.push({
+            command: command.command,
+            args: command.args.map(String),
+            env: { ...command.options.env },
+          });
+        const code = ChildProcessSpawner.ExitCode(exitCode);
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Effect.succeed(code),
+          exitStatus: Effect.succeed({ _tag: "Exited", code }),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          stdin: Sink.drain,
+          stdout: Stream.empty,
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          unref: Effect.succeed(Effect.void),
+        });
+      }),
+    );
+    const exit = Effect.runPromiseExit(
+      deploy("staging").pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
+        Effect.provideService(Console.Console, {
+          ...console,
+          log: (line: string) => events.push(line),
+          error: (line: string) => events.push(line),
+        }),
+      ),
+    );
+    return exit.then((result) => ({ result, events }));
+  };
+
+  const CREDENTIALS = [
+    `CLOUDFLARE_API_TOKEN=cf-token`,
+    `CLOUDFLARE_ACCOUNT_ID=account-1`,
+  ];
+  const FIELDS = [
+    `API_KEY=key`,
+    `REGION=eu`,
+    `API_SECRET=${SECRET}`,
+    `CONTROL_TOKEN=`,
+    `PEM="-----BEGIN-----\nabc%def\n-----END-----"`,
+  ];
+  const DOTENV = [...CREDENTIALS, ...FIELDS].join("\n");
+
+  it("masks only the API token and the secret fields before anything else prints, then deploys with the credentials, the set fields and the deploy run", async () => {
+    const { result, events } = await run({ RIGGING_STAGE_ENV: DOTENV });
+    expect(Exit.isSuccess(result)).toBe(true);
+    const [masks, spawned, ...rest] = events;
+    expect(
+      typeof masks === "string" && masks.split("\n").toSorted(),
+    ).toStrictEqual(
+      [
+        "::add-mask::cf-token",
+        `::add-mask::${SECRET}`,
+        "::add-mask::-----BEGIN-----%0Aabc%25def%0A-----END-----",
+        "::add-mask::-----BEGIN-----",
+        "::add-mask::abc%25def",
+        "::add-mask::-----END-----",
+      ].toSorted(),
+    );
+    expect(spawned).toStrictEqual({
+      command: "alchemy",
+      args: ["deploy", "--stage", "staging", "--yes"],
+      env: {
+        API_KEY: "key",
+        REGION: "eu",
+        API_SECRET: SECRET,
+        PEM: "-----BEGIN-----\nabc%def\n-----END-----",
+        CLOUDFLARE_API_TOKEN: "cf-token",
+        CLOUDFLARE_ACCOUNT_ID: "account-1",
+        RIGGING_STAGE_ENV: undefined,
+        DEVKIT_STAGE_RUN: "deploy",
+      },
+    });
+    expect(rest).toStrictEqual([]);
+  });
+
+  it("fails naming the variable, printing and spawning nothing, when it is unset, empty or holds no variables", async () => {
+    for (const env of [
+      {} as Record<string, string>,
+      { RIGGING_STAGE_ENV: "" },
+      { RIGGING_STAGE_ENV: "# comment only\n" },
+    ]) {
+      const { result, events } = await run(env);
+      expect(failureOf(result)).toContain(
+        "RIGGING_STAGE_ENV is unset or holds no variables",
+      );
+      expect(events).toStrictEqual([]);
+    }
+  });
+
+  it("fails naming each missing credential, printing and spawning nothing", async () => {
+    for (const [lines, missing] of [
+      [[CREDENTIALS[1], ...FIELDS], "CLOUDFLARE_API_TOKEN"],
+      [
+        [`CLOUDFLARE_API_TOKEN=`, CREDENTIALS[1], ...FIELDS],
+        "CLOUDFLARE_API_TOKEN",
+      ],
+      [[CREDENTIALS[0], ...FIELDS], "CLOUDFLARE_ACCOUNT_ID"],
+      [FIELDS, "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID"],
+    ] as const) {
+      const { result, events } = await run({
+        RIGGING_STAGE_ENV: lines.join("\n"),
+      });
+      expect(failureOf(result)).toContain(
+        `RIGGING_STAGE_ENV lacks ${missing},`,
+      );
+      expect(events).toStrictEqual([]);
+    }
+  });
+
+  it("fails printing and spawning nothing when a field is invalid or undeclared, the run variable included", async () => {
+    for (const [extra, problem] of [
+      [`API_KEY=`, "lacks or has invalid API_KEY"],
+      [`EXTRA=1`, "holds EXTRA, which stacks/stage-env.ts does not declare"],
+      [
+        `DEVKIT_STAGE_RUN=destroy`,
+        "holds DEVKIT_STAGE_RUN, which stacks/stage-env.ts does not declare",
+      ],
+    ] as const) {
+      const { result, events } = await run({
+        RIGGING_STAGE_ENV: `${DOTENV}\n${extra}`,
+      });
+      expect(failureOf(result)).toContain(`RIGGING_STAGE_ENV ${problem}`);
+      expect(events).toStrictEqual([]);
+    }
+  });
+
+  it("fails when alchemy deploy exits non-zero, after masking", async () => {
+    const { result, events } = await run({ RIGGING_STAGE_ENV: DOTENV }, 1);
+    expect(failureOf(result)).toContain(
+      "alchemy deploy --stage staging --yes exited 1",
+    );
+    expect(events[0]).toContain(`::add-mask::${SECRET}`);
+  });
 });
