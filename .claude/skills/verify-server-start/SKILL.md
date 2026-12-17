@@ -28,15 +28,15 @@ The model is `verification/server-start/ServerStart.tla`. Each rule is an invari
 vp run verify:server-start
 ```
 
-It takes about 3 seconds. `verification/server-start/check.sh` runs TLC through `verification/tlc.sh`, with the Java and TLC that the root `mise.toml` pins. The first run installs them and needs the network. TLC's full output for each run goes to `$OUT`, a temp folder by default. The script does three things:
+It takes about 3 seconds. `verification/server-start/check.ts`, an Effect program, runs TLC through `verification/tlc.ts`, with the Java and TLC that the root `mise.toml` pins. The first run installs them and needs the network. TLC's full output for each run goes to `$OUT`, a temp folder by default. The check does three things:
 
-1. **Conformance.** `conformance.ts` runs the real `stateOf`, `listenerOf` and `applyOf` from `src/core/server/domain.ts` on every input the model can give them. That covers 128 sightings, 8 listener cases, and 121 sequences of alchemy log lines in one run's file. TLC then checks the model's `StateOf`, `ListenerOf` and `ApplyAfter` against those answers. A mismatch prints the rows that differ.
+1. **Conformance.** `conformance.ts` writes `CodeTables.tla` from the real `stateOf`, `listenerOf` and `applyOf` in `src/core/server/domain.ts`, run on every input the model can give them. That covers 128 sightings, 8 listener cases, and 121 sequences of alchemy log lines in one run's file. TLC then checks the model's `StateOf`, `ListenerOf` and `ApplyAfter` against those answers. A mismatch prints the rows that differ.
 2. **Rules.** `main.cfg` checks `RunningMeansApplied`, `DegradedMeansFailed`, `ExitedMeansDied`, `PortTakenMeansStranger`, `RunnerEndsTheRun`, `KilledMeansCrashed` and `TypeOK`. That is about 58,000 distinct states.
 3. **Staleness.** It diffs `server.ts`, `domain.ts` and `port.ts` against the sync commit below.
 
 Exit 0 means every step came out as recorded here and the covered code has not changed since the sync commit. Exit 1 means a check failed, and the output says which one. Exit 2 means every check passed, but the covered code has changed since the sync commit. Conformance cannot see most of that code, so a 2 is not a pass. Do the review in "Does my change touch it?".
 
-To try a model change without touching the repo copy, copy the `.tla` and `.cfg` files to a scratch folder, edit them there, and run `MODEL_DIR=<folder> verification/server-start/check.sh`. Conformance still runs against this checkout's code.
+To try a model change without touching the repo copy, copy the `.tla` and `.cfg` files to a scratch folder, edit them there, and run `MODEL_DIR=<folder> vp run verify:server-start`. Conformance still runs against this checkout's code.
 
 ## Does my change touch it?
 
@@ -55,22 +55,22 @@ Coverage, and how each piece is kept in step with the code:
 | `port.ts` `publishFreePort`                                                                                                                              | `CommandPublishesPort`, `StrangerTakesPort`                                                                                                                            | reading                                                  |
 | alchemy dev's apply lines and sidecar (`node_modules/alchemy/src/Local/RpcSpawner.ts`, `Cli/commands/dev.ts`)                                            | `AlchemyBegins`, `AlchemyFailsEarly`, `SidecarBinds`, `AlchemyApplies`, `AlchemyFails`, `AlchemyReloads`, `CommandExits`, `CommandCrashes`, `SidecarNoticesParentGone` | reading, on an alchemy upgrade                           |
 
-**Sync commit: `7f8ee2a014a2c2f3b573f7df612cd760388df6a3`.** At that commit the model was confirmed to describe the code above. To see what changed since then:
+**Sync commit: `a031d8d4e976c14647dc63c08951dbb09ec15a0f`.** At that commit the model was confirmed to describe the code above. To see what changed since then:
 
 ```sh
-git diff 7f8ee2a014a2c2f3b573f7df612cd760388df6a3 -- src/core/server/server.ts src/core/server/domain.ts src/core/server/port.ts
+git diff a031d8d4e976c14647dc63c08951dbb09ec15a0f -- src/core/server/server.ts src/core/server/domain.ts src/core/server/port.ts
 ```
 
-`check.sh` runs that diff as its last step, and it exits 2 when the diff is not empty. Conformance catches changes to the three pure functions. For every other row marked "reading", open the changed code and the model action beside it. Check that the action still does what the code does, in the same order, with the same split into steps. A change to `sight` that conformance missed was caught this way: answering without `listener._tag === "Server"` needs `snap.lis = "server"` dropped from `SightFetches`, and then `RunningMeansApplied` breaks, because a stranger binds the port between `lsof` and the fetch. In particular:
+`check.ts` runs that diff as its last step, and it exits 2 when the diff is not empty. Conformance catches changes to the three pure functions. For every other row marked "reading", open the changed code and the model action beside it. Check that the action still does what the code does, in the same order, with the same split into steps. A change to `sight` that conformance missed was caught this way: answering without `listener._tag === "Server"` needs `snap.lis = "server"` dropped from `SightFetches`, and then `RunningMeansApplied` breaks, because a stranger binds the port between `lsof` and the fetch. In particular:
 
 - `sight` reads one thing per step, and `waitAnswering` decides from those reads. A new read, a reordered read, or a check that moves within `waitAnswering` changes the model.
 - An `await`, a spawned process, or a file write between two lines of code is a point where other processes move. Two code steps with one of these between them must stay two model steps.
 
-Move the sync commit forward, here and only here, only after you have confirmed that the model describes the code at the new commit and `check.sh` exits 0.
+Move the sync commit forward, here and only here, only after you have confirmed that the model describes the code at the new commit and `vp run verify:server-start` exits 0.
 
 ## Read a result
 
-Read every TLC result with the pstack `/statechart` skill. Run it on a scratch copy of `ServerStart.tla` with `main.cfg`. For a broken rule it gives the shortest path that breaks it. When every rule holds, it draws how a start moves between states. `check.sh` prints only the action names of a path. The full trace is in `$OUT/main.out`.
+Read every TLC result with the pstack `/statechart` skill. Run it on a scratch copy of `ServerStart.tla` with `main.cfg`. For a broken rule it gives the shortest path that breaks it. When every rule holds, it draws how a start moves between states. `check.ts` prints only the action names of a path. The full trace is in `$OUT/main.out`.
 
 To tell a real bug from a modeling error, replay the path against the real code, one step per action. The replay of the fixed finding, below, shows the pattern: a scratch checkout (`git init`, a `package.json` of `{"name":"app"}`), a small Node script that plays alchemy's part, and `vpx <repo>/src/bin/rigging.ts server start dev -- <command>`. If the real code does not do what the path says, the model is wrong. Fix the model, not the rule. If the real code does misreport, it is a finding. Report it with the path in the code's words. Do not weaken the rule or the model to make it pass, and do not change product code unless the user asks.
 
@@ -79,7 +79,7 @@ To tell a real bug from a modeling error, replay the path against the real code,
 1. Change the model action or operator that mirrors the code, in a scratch copy, and run it with `MODEL_DIR`.
 2. If a rule breaks, read the path with `/statechart` and replay it. A new rule that the change promises goes into the model as an invariant and into `main.cfg`.
 3. Show the new or changed rule failing on a broken variant, such as a removed check or a reordered step, before you trust it passing.
-4. Copy the model back, run `check.sh`, update the coverage table, and move the sync commit.
+4. Copy the model back, run `vp run verify:server-start`, update the coverage table, and move the sync commit.
 
 These broken variants were each confirmed to fail at the sync commit. Use them to check that the check still has teeth:
 
@@ -116,4 +116,4 @@ These broken variants were each confirmed to fail at the sync commit. Use them t
 - `ps` and `lsof` are on `PATH`. `start` checks first (`toolsPresent`) and fails with `ToolMissingError` before it reads a record or launches the runner, so a missing tool never reaches the modeled steps.
 - The command's process group is modeled as one process: it dies whenever alchemy's supervisor dies. In the fixture command, `kill -TERM 0` runs right after `alchemy dev` exits.
 
-**Left out**: concurrent starts or stops of one name (`docs/server.md` rules them out), `stop` and `stopRecorded` (and the `endMarked` calls in them and in `start`'s replacement of a dead run, which `server.test.ts` covers), an adopted start of an older run, a run log's roll to `.1` past 50 MiB (`sight` then reads only the lines after the roll), `ServerExitedError`'s output text and the diagnostic text, commands other than alchemy dev (they read by port alone), and timing such as the 3-minute deadline and the 1-second poll. `StartTimesOut` may fire on any poll. The rules are safety rules only: they say what a report means, not that start reports promptly.
+**Left out**: concurrent starts or stops of one name, `stop`, `stopRecorded` and `rigging worktree`'s `stopAllServers` (and the `endMarked` calls in them and in `start`'s replacement of a dead run, which `server.test.ts` covers), an adopted start of an older run, a run log's roll to `.1` past 50 MiB (`sight` then reads only the lines after the roll), `ServerExitedError`'s output text and the diagnostic text, commands other than alchemy dev (they read by port alone), and timing such as the 3-minute deadline and the 1-second poll. `StartTimesOut` may fire on any poll. The rules are safety rules only: they say what a report means, not that start reports promptly.
