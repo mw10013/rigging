@@ -23,6 +23,7 @@ export interface Orphan {
 
 const STOP_GRACE = Duration.seconds(3);
 const STOP_POLL = Duration.millis(100);
+const STOP_ROUNDS = 10;
 
 const output = (program: string, args: readonly string[]) => {
   try {
@@ -160,3 +161,15 @@ export const stopOrphans = (orphans: readonly Orphan[]) => {
 
 export const describeOrphan = ({ pid, command }: Orphan) =>
   `pid ${String(pid)} (${path.basename(command)})`;
+
+/** Stopping an orphan orphans its children, so stop in rounds until none is left. */
+export const stopOrphansIn = (directory: string): readonly Orphan[] => {
+  const stopped: Orphan[] = [];
+  for (let round = 0; round < STOP_ROUNDS; round++) {
+    const orphans = orphansIn(directory);
+    if (orphans.length === 0) break;
+    stopOrphans(orphans);
+    stopped.push(...orphans);
+  }
+  return stopped;
+};

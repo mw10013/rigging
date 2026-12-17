@@ -14,11 +14,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import {
-  describeOrphan,
-  orphansIn,
-  stopOrphans,
-} from "#rigging/core/orphans.ts";
+import { describeOrphan, stopOrphansIn } from "#rigging/core/orphans.ts";
 import { stopAllServers } from "#rigging/core/server.ts";
 
 import * as Git from "./git.ts";
@@ -314,11 +310,8 @@ const stop = Effect.fn("Worktree.stop")(function* (directory: string) {
     ({ dir, name }) =>
       `rigging server stop ${name} in ${path.relative(directory, dir) || "."}`,
   );
-  const orphans = yield* Effect.sync(() => orphansIn(directory));
+  const orphans = yield* Effect.sync(() => stopOrphansIn(directory));
   if (orphans.length > 0) {
-    yield* Effect.sync(() => {
-      stopOrphans(orphans);
-    });
     yield* Console.error(
       `rigging worktree: stopped what ${directory} left running: ${orphans.map(describeOrphan).join(", ")}`,
     );

@@ -12,6 +12,7 @@ import {
   parseCwds,
   parseProcesses,
   stopOrphans,
+  stopOrphansIn,
 } from "./orphans.ts";
 
 const alive = (pid: number) => {
@@ -75,6 +76,28 @@ describe("orphansIn", () => {
     if (owned.pid === undefined) throw new Error("sleep did not spawn");
     pids.push(owned.pid);
     expect(orphansIn(root)).toEqual([]);
+  });
+});
+
+describe("stopOrphansIn", () => {
+  it("stops the children an orphan leaves behind", () => {
+    const root = directory();
+    const [parent, child] = execFileSync(
+      "sh",
+      [
+        "-c",
+        "sh -c 'sleep 600 & echo $! > child; wait' >/dev/null 2>&1 & echo $!; until [ -s child ]; do sleep 0.05; done; cat child",
+      ],
+      { cwd: root, encoding: "utf8" },
+    )
+      .trim()
+      .split("\n")
+      .map(Number);
+    pids.push(parent, child);
+
+    expect(stopOrphansIn(root).map(({ pid }) => pid)).toEqual([parent, child]);
+    expect(alive(parent)).toBe(false);
+    expect(alive(child)).toBe(false);
   });
 });
 
