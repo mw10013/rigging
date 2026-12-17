@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -69,6 +69,40 @@ describe("orphansIn", () => {
     expect(alive(outside)).toBe(true);
   });
 
+  it("stops what an orphan started, wherever it works", () => {
+    const root = directory();
+    const elsewhere = directory();
+    const shell = Number(
+      execFileSync(
+        "sh",
+        [
+          "-c",
+          `sh -c '(cd "${elsewhere}" && exec sleep 600); :' >/dev/null 2>&1 & echo $!`,
+        ],
+        { cwd: root, encoding: "utf8" },
+      ).trim(),
+    );
+    pids.push(shell);
+    let child: number | undefined;
+    for (let tries = 0; child === undefined && tries < 50; tries++) {
+      const listed = spawnSync("pgrep", ["-P", String(shell)], {
+        encoding: "utf8",
+      }).stdout.trim();
+      if (listed !== "") child = Number(listed);
+    }
+    if (child === undefined) throw new Error("sleep did not start");
+    pids.push(child);
+
+    const found = orphansIn(root);
+    expect(new Set(found.map(({ pid }) => pid))).toEqual(
+      new Set([shell, child]),
+    );
+
+    stopOrphans(found);
+    expect(alive(shell)).toBe(false);
+    expect(alive(child)).toBe(false);
+  });
+
   it("ignores a process whose parent still runs", () => {
     const root = directory();
     const owned = spawn("sleep", ["600"], { cwd: root, stdio: "ignore" });
@@ -85,7 +119,7 @@ describe("stopOrphans", () => {
     );
 
     expect(() => {
-      stopOrphans([{ pid: gone, command: "sleep", cwd: "/" }]);
+      stopOrphans([{ pid: gone, command: "sleep" }]);
     }).not.toThrow();
   });
 
@@ -93,7 +127,7 @@ describe("stopOrphans", () => {
     "throws when it may not signal the pid",
     () => {
       expect(() => {
-        stopOrphans([{ pid: 1, command: "launchd", cwd: "/" }]);
+        stopOrphans([{ pid: 1, command: "launchd" }]);
       }).toThrow(expect.objectContaining({ code: "EPERM" }));
     },
   );
