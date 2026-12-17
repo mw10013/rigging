@@ -43,7 +43,7 @@ export const scratchOf = (run: Run) =>
 export const evidenceOf = (run: Run) =>
   path.join(runDirectory(run.stamp), "evidence");
 
-export const saveRun = Effect.fnUntraced(function* (run: Run) {
+export const saveRun = Effect.fn("Run.saveRun")(function* (run: Run) {
   const fs = yield* FileSystem.FileSystem;
   yield* fs.writeFileString(
     path.join(runDirectory(run.stamp), "run.json"),
@@ -53,7 +53,7 @@ export const saveRun = Effect.fnUntraced(function* (run: Run) {
 });
 
 /** The run named by `stamp`, or the one `doctor.ts --new` began last. */
-export const loadRun = Effect.fnUntraced(function* (stamp?: string) {
+export const loadRun = Effect.fn("Run.loadRun")(function* (stamp?: string) {
   const fs = yield* FileSystem.FileSystem;
   const chosen =
     stamp ??
@@ -85,17 +85,11 @@ export const environmentOf = (run: Run) => ({
   PATH: [path.join(SKILL, "bin"), process.env.PATH ?? ""].join(path.delimiter),
 });
 
-interface Recorded {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
 /**
  * Runs `argv` in `cwd` and writes `<file>.json` (argv, cwd, environment), `.out`, `.err` and
  * `.exit`. A leading `rigging` runs the run's build. A program that cannot start records exit 127.
  */
-export const record = Effect.fnUntraced(function* (
+export const record = Effect.fn("Run.record")(function* (
   run: Run,
   file: string,
   cwd: string,
@@ -111,7 +105,7 @@ export const record = Effect.fnUntraced(function* (
     `${file}.json`,
     `${JSON.stringify({ argv, ran: [program, ...args], cwd, env: environment }, null, 2)}\n`,
   );
-  const result: Recorded = yield* capture(
+  const result = yield* capture(
     ChildProcess.make(program, args, {
       cwd,
       stdin: "ignore",
@@ -134,7 +128,9 @@ export const record = Effect.fnUntraced(function* (
 });
 
 /** Every `.rigging/servers/<name>/record.json` under `directory`: a server some run left running. */
-export const recordsUnder = Effect.fnUntraced(function* (directory: string) {
+export const recordsUnder = Effect.fn("Run.recordsUnder")(function* (
+  directory: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(directory))) return [];
   return (yield* fs.readDirectory(directory, { recursive: true }))

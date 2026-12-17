@@ -11,10 +11,17 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
+import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Runtime from "effect/Runtime";
+
+/** Already printed on stderr, so `runMain` only sets exit 1. */
+class RefusedError extends Data.TaggedError("RefusedError") {
+  readonly [Runtime.errorReported] = false;
+}
 
 const refuse = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -29,7 +36,7 @@ const refuse = Effect.gen(function* () {
   yield* Console.error(
     `${call}: refused by verify-rigging; a drive never reaches GitHub`,
   );
-  process.exitCode = 1;
+  return yield* new RefusedError();
 });
 
 refuse.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);

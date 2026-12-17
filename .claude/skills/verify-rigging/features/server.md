@@ -39,7 +39,7 @@ Preconditions:
 
 ## Gotchas
 
-- The app root is the nearest `package.json` upward. Run every `server` step with `--in app`. Without it the step runs in scratch, which has no `package.json`, so rigging climbs to the checkout and acts on rigging's own servers.
+- The app root is the nearest `package.json` upward. Run every `server` step with `--in app`. Without it the step runs in scratch, which is its own app: the server lands in `$RUN/scratch/.rigging/servers/`, outside the recipe's `app`, though cleanup still stops it.
 - `--since` defaults to when `logs --wait` began. Pass the time you acted, or a line written before the wait misses.
 - Flags for `logs` go without `--` when run through a package script: `vp run dev:logs -n 80`.
 - `status` exits 3 on purpose. A drive that treats any non-zero exit as a failure misreads a stopped server.

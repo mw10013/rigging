@@ -17,6 +17,9 @@ import { evidenceOf, loadRun, record, recordsUnder, scratchOf } from "./run.ts";
 
 /** A server's run logs: `<app>/.rigging/servers/<name>/runs`, kept after the server stops. */
 const RUN_LOGS = /(?:^|\/)\.rigging\/servers\/(?<name>[^/]+)\/runs$/u;
+/** A server's record: `<app>/.rigging/servers/<name>/record.json`. */
+const SERVER =
+  /^(?<app>.+)\/\.rigging\/servers\/(?<name>[^/]+)\/record\.json$/u;
 
 class ServersStillRecordedError extends Data.TaggedError(
   "ServersStillRecordedError",
@@ -40,10 +43,10 @@ const cleanup = Command.make(
     const run = yield* loadRun(Option.getOrUndefined(stamp));
     const scratch = scratchOf(run);
     const evidence = path.join(evidenceOf(run), "cleanup");
-    const servers = (yield* recordsUnder(scratch)).map((file) => ({
-      app: path.dirname(path.dirname(path.dirname(path.dirname(file)))),
-      name: path.basename(path.dirname(file)),
-    }));
+    const servers = (yield* recordsUnder(scratch)).map((file) => {
+      const { app = "", name = "" } = SERVER.exec(file)?.groups ?? {};
+      return { app, name };
+    });
     for (const [index, { app, name }] of servers.entries()) {
       const stop = yield* record(
         run,
@@ -58,13 +61,16 @@ const cleanup = Command.make(
         `== stop ${name} in ${app} exit=${String(stop.exitCode)}\n${stop.stderr}`,
       );
     }
-    const logs = (yield* fs.readDirectory(scratch, { recursive: true })).filter(
-      (entry) => RUN_LOGS.test(entry),
-    );
+    const logs = (yield* fs.exists(scratch))
+      ? (yield* fs.readDirectory(scratch, { recursive: true })).filter(
+          (entry) => RUN_LOGS.test(entry),
+        )
+      : [];
     for (const entry of logs)
       yield* fs.copy(
         path.join(scratch, entry),
         path.join(evidence, "logs", entry.replace(RUN_LOGS, "/$<name>")),
+        { overwrite: true },
       );
     const left = yield* recordsUnder(scratch);
     if (left.length > 0)

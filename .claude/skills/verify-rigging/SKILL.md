@@ -11,9 +11,9 @@ The formal skill, `verify-server-start`, model-checks what `server start` report
 
 ## The run
 
-A verification run is one folder, `$RUN` = `.test-results/verify-rigging/<stamp>/` in the checkout. `doctor.ts --new` makes it and names it in `.test-results/verify-rigging/current`. `step.ts` and `cleanup.ts` read that file, so no call carries the run's path.
+A verification run is one folder, `$RUN` = `.test-results/verify-rigging/<stamp>/` in the checkout. `doctor.ts --new` makes it and names it in `.test-results/verify-rigging/current`. `step.ts` and `cleanup.ts` read that file, so no call carries the run's path. The pointer is one per checkout, so two agents must never verify in the same checkout at once. Give each its own worktree.
 
-- `$RUN/scratch/` holds everything the run creates: apps, repositories, worktrees, a tarball, a download cache.
+- `$RUN/scratch/` holds everything the run creates: apps, repositories, worktrees, a tarball, a download cache. Doctor gives it its own `package.json` and `git init`s it, so rigging's app root and git's repository both stop at scratch. A step that forgets `--in` acts on scratch, never on the checkout, and cleanup still finds its servers.
 - `$RUN/evidence/` holds the proof: `build.txt`, `doctor/`, one folder per feature, and `cleanup/`.
 - `$RUN/run.json` holds the stamp, the commit and the build.
 
@@ -36,7 +36,8 @@ Run `vpx .claude/skills/verify-rigging/scripts/doctor.ts` first, and again whene
 
 - HEAD is still the run's commit. If it moved, begin a new run.
 - `rigging` prints usage with the six groups and exits 0.
-- `git`, `node`, `ps`, `lsof` and `curl` are on `PATH`. `server` needs `ps` and `lsof`.
+- Scratch is its own repository and app: `git rev-parse --show-toplevel` there prints scratch, and it holds a `package.json`.
+- `ps`, `lsof` and `curl` are on `PATH`. `server` needs `ps` and `lsof`.
 - `gh` inside a step is the skill's failing stand-in, `bin/gh`.
 - No earlier run left a server recorded. If one did, stop it with `cleanup.ts --run <stamp>` before you drive. Never drive a server you did not start.
 
@@ -50,7 +51,7 @@ vpx .claude/skills/verify-rigging/scripts/step.ts <feature>/<NN-name> [--in <dir
 
 - `--in` is the working directory, relative to `$RUN/scratch`. It defaults to scratch itself.
 - A leading `rigging` runs the run's build, source or tarball.
-- `{run}`, `{scratch}`, `{evidence}` (this feature's folder), `{fixtures}` (the skill's `fixtures/`) and `{checkout}` expand in the command, `--in` and `--env`. The arguments reach the command as given, with no shell between, so `node -e 'process.exit(3)'` reruns exactly from its `.json`.
+- `{run}`, `{scratch}`, `{evidence}` (this feature's folder), `{fixtures}` (the skill's `fixtures/`) and `{checkout}` expand in the command, `--in` and `--env`. The expanded arguments reach the command with no shell between, so `node -e 'process.exit(3)'` reruns exactly from its `.json`.
 - Every step runs with `WT_ROOT=$RUN/scratch/worktrees`, `XDG_CACHE_HOME=$RUN/scratch/cache` and the skill's `bin/` first on `PATH`. Worktrees and downloads land in scratch, and `gh` fails without touching the network or the user's GitHub login.
 - The step prints `== <feature>/<NN-name> exit=<n>`, then stdout and stderr. It exits 0 whatever the command did, so read the recorded exit.
 
@@ -64,7 +65,7 @@ Each feature file gives the exact steps and the result each must show.
 
 ## Evidence
 
-A step writes four files in `$RUN/evidence/<feature>/`: `<NN-name>.json` (`argv` as given, `ran` with `rigging` swapped for the build, `cwd`, `env`), `.out`, `.err` and `.exit`. A second view is its own step: `git worktree list`, `ls`, `ps -p`, `curl`, `cat` of a log.
+A step writes four files in `$RUN/evidence/<feature>/`: `<NN-name>.json` (`argv` after placeholder expansion, `ran` with `rigging` swapped for the build, `cwd`, `env`), `.out`, `.err` and `.exit`. A second view is its own step: `git worktree list`, `ls`, `ps -p`, `curl`, `cat` of a log.
 
 Proof standards:
 
@@ -88,11 +89,8 @@ A process a drive spawned outside `rigging server` is stopped by its pid. A work
 
 ## Helpers
 
-Each runs from the checkout's root, and `--help` prints its flags.
+`doctor.ts`, `step.ts` and `cleanup.ts` run as shown above, and `--help` prints their flags.
 
-- `vpx .claude/skills/verify-rigging/scripts/doctor.ts [--new [--tarball]]` begins or checks a run.
-- `vpx .claude/skills/verify-rigging/scripts/step.ts <feature>/<NN-name> [--in <dir>] [--env KEY=VALUE] -- <command>` runs and records one step.
-- `vpx .claude/skills/verify-rigging/scripts/cleanup.ts [--run <stamp>]` stops the run's servers, keeps their logs and deletes scratch.
 - `scripts/run.ts` holds the run's paths, build and environment, and the `record` the three share.
 - `bin/gh` is the failing `gh` every step finds first on `PATH`.
 - `fixtures/app` is the scratch app. `fixtures/repo` holds the scratch repository's `gitignore` and `env`.

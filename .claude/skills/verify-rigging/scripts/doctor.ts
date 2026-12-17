@@ -27,7 +27,7 @@ import {
 } from "./run.ts";
 
 const GROUPS = ["server", "local", "stage", "logs", "refs", "worktree"];
-const TOOLS = ["git", "node", "ps", "lsof", "curl"];
+const TOOLS = ["ps", "lsof", "curl"];
 
 class DoctorFailedError extends Data.TaggedError("DoctorFailedError")<{
   readonly report: string;
@@ -41,12 +41,13 @@ class DoctorFailedError extends Data.TaggedError("DoctorFailedError")<{
 class PackFailedError extends Data.TaggedError("PackFailedError")<{
   readonly evidence: string;
 }> {
+  readonly [Runtime.errorReported] = false;
   override get message() {
     return `doctor: packing the tarball failed; see ${this.evidence}`;
   }
 }
 
-const onPath = Effect.fnUntraced(function* (tool: string) {
+const onPath = Effect.fn("Doctor.onPath")(function* (tool: string) {
   const fs = yield* FileSystem.FileSystem;
   for (const directory of (process.env.PATH ?? "").split(path.delimiter))
     if (directory !== "" && (yield* fs.exists(path.join(directory, tool))))
@@ -54,7 +55,11 @@ const onPath = Effect.fnUntraced(function* (tool: string) {
   return false;
 });
 
-const begin = Effect.fnUntraced(function* (tarball: boolean) {
+/**
+ * Begins a run. Scratch gets its own `package.json` and `.git`, so rigging's app root and git's
+ * repository stop there: a step that forgets `--in` still acts inside the run, never on the checkout.
+ */
+const begin = Effect.fn("Doctor.begin")(function* (tarball: boolean) {
   const fs = yield* FileSystem.FileSystem;
   const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(
     /[-:]|\.\d+/gu,
@@ -62,7 +67,7 @@ const begin = Effect.fnUntraced(function* (tarball: boolean) {
   );
   const head = yield* record(
     { stamp, commit: "", build: { _tag: "Source" } },
-    path.join(RUNS, stamp, "evidence/doctor/00-head"),
+    path.join(RUNS, stamp, "evidence/doctor/01-head"),
     ROOT,
     ["git", "rev-parse", "HEAD"],
   );
@@ -71,7 +76,18 @@ const begin = Effect.fnUntraced(function* (tarball: boolean) {
     commit: head.stdout.trim(),
     build: { _tag: "Source" },
   };
-  yield* fs.makeDirectory(scratchOf(run), { recursive: true });
+  const scratch = scratchOf(run);
+  yield* fs.makeDirectory(scratch, { recursive: true });
+  yield* fs.writeFileString(
+    path.join(scratch, "package.json"),
+    `${JSON.stringify({ name: "verify-rigging-scratch", private: true }, null, 2)}\n`,
+  );
+  yield* record(
+    run,
+    path.join(evidenceOf(run), "doctor/00-scratch-git"),
+    scratch,
+    ["git", "init", "-q", "--initial-branch=main"],
+  );
   yield* saveRun(run);
   if (!tarball) return run;
   const doctor = path.join(evidenceOf(run), "doctor");
@@ -125,11 +141,13 @@ const doctor = Command.make(
       lines.push(`${ok ? "ok  " : "FAIL"}  ${line}`);
     };
 
-    const head = yield* record(run, path.join(evidence, "01-head"), ROOT, [
-      "git",
-      "rev-parse",
-      "HEAD",
-    ]);
+    const head = fresh
+      ? run.commit
+      : (yield* record(run, path.join(evidence, "01-head"), ROOT, [
+          "git",
+          "rev-parse",
+          "HEAD",
+        ])).stdout.trim();
     const status = yield* record(run, path.join(evidence, "02-status"), ROOT, [
       "git",
       "status",
@@ -149,13 +167,25 @@ const doctor = Command.make(
       ].join("\n"),
     );
     check(
-      head.stdout.trim() === run.commit,
-      `run ${run.stamp} drives commit ${run.commit.slice(0, 12)} from ${build}${head.stdout.trim() === run.commit ? "" : `, but HEAD is now ${head.stdout.trim().slice(0, 12)}: begin a new run`}`,
+      head === run.commit,
+      `run ${run.stamp} drives commit ${run.commit.slice(0, 12)} from ${build}${head === run.commit ? "" : `, but HEAD is now ${head.slice(0, 12)}: begin a new run`}`,
+    );
+
+    const top = yield* record(
+      run,
+      path.join(evidence, "03-scratch-top"),
+      scratchOf(run),
+      ["git", "rev-parse", "--show-toplevel"],
+    );
+    check(
+      top.stdout.trim() === scratchOf(run) &&
+        (yield* fs.exists(path.join(scratchOf(run), "package.json"))),
+      "scratch is its own repository and app, so a step without --in stays in the run",
     );
 
     const usage = yield* record(
       run,
-      path.join(evidence, "03-usage"),
+      path.join(evidence, "04-usage"),
       scratchOf(run),
       ["rigging"],
     );
@@ -171,7 +201,7 @@ const doctor = Command.make(
 
     const gh = yield* record(
       run,
-      path.join(evidence, "04-gh"),
+      path.join(evidence, "05-gh"),
       scratchOf(run),
       ["gh", "pr", "list"],
     );

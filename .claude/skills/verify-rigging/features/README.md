@@ -10,7 +10,7 @@ This directory is the maintained source for verifying what a user of `@mw10013/r
 ## Driving conventions
 
 - Run every command through `step`, as `rigging <group> ...`. The run's build, source or tarball, decides which `rigging` runs, and `build.txt` names it.
-- Give each step the `--in` the recipe names. rigging finds the app root and the repository from the working directory, and scratch itself sits inside the checkout.
+- Give each step the `--in` the recipe names. rigging finds the app root and the repository from the working directory. Scratch is its own app and repository, so a missed `--in` stays in the run, but it acts on scratch, not on the recipe's app or repository.
 - Commands that print JSON print one document on stdout and human lines on stderr. Assert on stdout's JSON and keep stderr. The exception is a failure Effect's CLI renders itself, such as `server port` without `RIGGING_ENDPOINT`: an `ERROR` block on stderr and nothing on stdout.
 - Exit codes are part of the contract: `server status` exits 3 when not running, `worktree` exits 1 on a typed failure and 2 on a usage error.
 - `step` sets `WT_ROOT`, `XDG_CACHE_HOME` and a failing `gh` for every command, so worktrees, downloads and GitHub calls stay in scratch.
