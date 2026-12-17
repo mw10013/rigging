@@ -221,11 +221,12 @@ cache and downloads nothing.
 ## `rigging worktree`
 
 `rigging worktree` makes and removes Git worktrees for tasks, in any repository, so it runs
-without installing rigging. Quote the spec: a floor resolves a new release at once, where
-`@latest` waits out pnpm's `minimumReleaseAge`.
+without installing rigging. The `--config` flag exempts rigging from pnpm's `minimumReleaseAge`
+for this resolve only, so `@latest` is the newest release. An environment variable would also reach
+the install `new` and `init` run, replacing the repository's own exclude list.
 
 ```sh
-vp dlx -s --package '@mw10013/rigging@>=0.21.0' rigging worktree new fix plan labels
+vp dlx --config.minimum-release-age-exclude=@mw10013/rigging -s --package @mw10013/rigging@latest rigging worktree new fix plan labels
 ```
 
 ```sh
