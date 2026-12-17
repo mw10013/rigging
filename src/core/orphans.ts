@@ -89,22 +89,33 @@ export const orphaned = (processes: readonly Process[]) => {
 export const isWithin = (cwd: string, directory: string) =>
   cwd === directory || cwd.startsWith(`${directory}${path.sep}`);
 
+const readCwd = Option.liftThrowable((link: string) => fs.readlinkSync(link));
+
+/** Linux reads `/proc/<pid>/cwd`, since Arch has no `lsof` by default. */
+const cwdsOf = (pids: readonly number[]) => {
+  if (process.platform !== "linux")
+    return parseCwds(
+      output("lsof", ["-a", "-d", "cwd", "-Fpn", "-p", pids.join(",")]),
+    );
+  return new Map(
+    Array.getSomes(
+      pids.map((pid) =>
+        Option.map(
+          readCwd(`/proc/${String(pid)}/cwd`),
+          (cwd) => [pid, cwd] as const,
+        ),
+      ),
+    ),
+  );
+};
+
 export const orphansIn = (directory: string): readonly Orphan[] => {
   const root = fs.realpathSync(directory);
   const parentless = orphaned(
     parseProcesses(output("ps", ["-A", "-o", "pid=,ppid=,comm="])),
   );
   if (parentless.length === 0) return [];
-  const cwds = parseCwds(
-    output("lsof", [
-      "-a",
-      "-d",
-      "cwd",
-      "-Fpn",
-      "-p",
-      parentless.map((process) => String(process.pid)).join(","),
-    ]),
-  );
+  const cwds = cwdsOf(parentless.map(({ pid }) => pid));
   return parentless.flatMap(({ pid, command }) => {
     const cwd = cwds.get(pid);
     return cwd !== undefined && isWithin(cwd, root)
