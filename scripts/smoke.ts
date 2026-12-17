@@ -35,9 +35,7 @@ const APP_ENV = {
     .join(path.delimiter),
 };
 
-const inApp = Effect.fn("Smoke.inApp")(function* (scratch: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const app = path.join(scratch, "local");
+const pack = Effect.fn("Smoke.pack")(function* (scratch: string) {
   yield* stream(ROOT, "vp", ["run", "build"]);
   const packed = yield* run(ROOT, "npm", [
     "pack",
@@ -45,7 +43,32 @@ const inApp = Effect.fn("Smoke.inApp")(function* (scratch: string) {
     "--pack-destination",
     scratch,
   ]);
-  const tarball = path.join(scratch, packed.trim().split("\n").at(-1) ?? "");
+  return path.join(scratch, packed.trim().split("\n").at(-1) ?? "");
+});
+
+/** `vp dlx` installs required peers only, so the bin must load with nothing else beside it. */
+const inEmptyRepository = Effect.fn("Smoke.inEmptyRepository")(function* (
+  scratch: string,
+  tarball: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const repository = path.join(scratch, "empty");
+  yield* fs.makeDirectory(repository);
+  yield* run(repository, "git", ["init", "--quiet"]);
+  yield* stream(
+    repository,
+    path.join(ROOT, "node_modules/.bin/vp"),
+    ["dlx", "-s", "--package", `file:${tarball}`, "rigging"],
+    APP_ENV,
+  );
+});
+
+const inApp = Effect.fn("Smoke.inApp")(function* (
+  scratch: string,
+  tarball: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const app = path.join(scratch, "local");
   yield* fs.makeDirectory(app);
   for (const entry of yield* fs.readDirectory(FIXTURE))
     if (!SKIPPED.has(entry))
@@ -78,19 +101,25 @@ const inApp = Effect.fn("Smoke.inApp")(function* (scratch: string) {
   yield* inCopy(["run", "test:e2e"]).pipe(
     Effect.ensuring(Effect.ignore(inCopy(["run", "e2e:stop"]))),
   );
-  return path.basename(tarball);
 });
 
 const smoke = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const scratch = yield* fs.makeTempDirectory({ prefix: "rigging-smoke-" });
-  const tarball = yield* inApp(scratch).pipe(
+  const tarball = yield* Effect.gen(function* () {
+    const packed = yield* pack(scratch);
+    yield* inEmptyRepository(scratch, packed);
+    yield* inApp(scratch, packed);
+    return path.basename(packed);
+  }).pipe(
     Effect.tapError(() =>
       Console.error(`smoke: failed; ${scratch} keeps the app and its results`),
     ),
   );
   yield* fs.remove(scratch, { recursive: true });
-  yield* Console.error(`smoke: ${tarball} passed in an app`);
+  yield* Console.error(
+    `smoke: ${tarball} passed in an empty repository and in an app`,
+  );
 });
 
 smoke.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
