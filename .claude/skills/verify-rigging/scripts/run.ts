@@ -17,13 +17,11 @@ export const RUNS = path.join(ROOT, ".test-results/verify-rigging");
 const CURRENT = path.join(RUNS, "current");
 const RECORD = /(?:^|\/)\.rigging\/servers\/[^/]+\/record\.json$/u;
 
-export const Build = Schema.Union([
+const Build = Schema.Union([
   Schema.TaggedStruct("Source", {}),
   Schema.TaggedStruct("Tarball", { file: Schema.String }),
 ]);
-export type Build = typeof Build.Type;
-
-export const RunFile = Schema.fromJsonString(
+const RunFile = Schema.fromJsonString(
   Schema.Struct({ stamp: Schema.String, commit: Schema.String, build: Build }),
 );
 export type Run = typeof RunFile.Type;
@@ -87,7 +85,7 @@ export const environmentOf = (run: Run) => ({
   PATH: [path.join(SKILL, "bin"), process.env.PATH ?? ""].join(path.delimiter),
 });
 
-export interface Recorded {
+interface Recorded {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;

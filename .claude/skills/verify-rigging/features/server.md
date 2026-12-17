@@ -35,7 +35,7 @@ Preconditions:
 - **Stop.** `step server/10-stop --in app -- rigging server stop dev`. Exit 0, stderr `ok    stopped the dev server`. Second views: `step server/11-ps -- ps -p <pid>,<group>` lists neither and exits 1, `step server/12-log --in app -- rigging server logs dev -n 1` prints `==== dev exit run=<run> signal=SIGTERM`, and `step server/13-status --in app -- rigging server status dev` exits 3 with `state: "stopped"`.
 - **Port.** `step server/14-port --in app --env RIGGING_ENDPOINT={scratch}/app/endpoint.json -- rigging server port`. Exit 0, prints a port. `step server/15-endpoint --in app -- cat endpoint.json` holds `{"port":<n>,"url":"http://localhost:<n>/"}`. `step server/16-port-unset --in app -- rigging server port` exits 1; stderr holds an `ERROR` block with `RIGGING_ENDPOINT is unset`, and stdout is empty. This is an exception to the JSON-on-stdout convention in the [README](./README.md).
 - **Exited.** `step server/17-exited --in app -- rigging server start dev -- node -e 'process.exit(3)'`. Exit 1, stdout `error._tag` = `ServerExitedError`, and its message quotes the run's `==== dev exit run=<run> code=3` line.
-- **Proof.** Cleanup copies `app/.rigging/servers/dev/runs/` into `$RUN/evidence/cleanup/logs/app/dev/`.
+- **Left for cleanup.** `step server/18-restart --in app -- rigging server start dev -- node serve.ts`, and leave it running. `cleanup.ts` then stops it by name (`$RUN/evidence/cleanup/01-stop-dev.*`, exit 0) and copies `app/.rigging/servers/dev/runs/` into `$RUN/evidence/cleanup/logs/app/dev/`, the exit line included.
 
 ## Gotchas
 

@@ -56,9 +56,10 @@ const onPath = Effect.fnUntraced(function* (tool: string) {
 
 const begin = Effect.fnUntraced(function* (tarball: boolean) {
   const fs = yield* FileSystem.FileSystem;
-  const stamp = DateTime.formatIso(yield* DateTime.now)
-    .replaceAll(/[-:]|\.\d+/gu, "")
-    .trim();
+  const stamp = DateTime.formatIso(yield* DateTime.now).replaceAll(
+    /[-:]|\.\d+/gu,
+    "",
+  );
   const head = yield* record(
     { stamp, commit: "", build: { _tag: "Source" } },
     path.join(RUNS, stamp, "evidence/doctor/00-head"),
@@ -143,7 +144,7 @@ const doctor = Command.make(
       [
         `commit ${run.commit}`,
         `build ${build}`,
-        `uncommitted ${status.stdout.trim() === "" ? "none" : status.stdout.trim().split("\n").join("; ")}`,
+        `uncommitted ${status.stdout.trim() === "" ? "none" : status.stdout.trimEnd().split("\n").join("; ")}`,
         "",
       ].join("\n"),
     );

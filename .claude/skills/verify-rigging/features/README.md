@@ -11,7 +11,7 @@ This directory is the maintained source for verifying what a user of `@mw10013/r
 
 - Run every command through `step`, as `rigging <group> ...`. The run's build, source or tarball, decides which `rigging` runs, and `build.txt` names it.
 - Give each step the `--in` the recipe names. rigging finds the app root and the repository from the working directory, and scratch itself sits inside the checkout.
-- Commands that print JSON print one document on stdout and human lines on stderr. Assert on stdout's JSON and keep stderr. A failure the CLI parser reports, such as `server port` without `RIGGING_ENDPOINT`, prints an `ERROR` block on stderr and nothing on stdout.
+- Commands that print JSON print one document on stdout and human lines on stderr. Assert on stdout's JSON and keep stderr. The exception is a failure Effect's CLI renders itself, such as `server port` without `RIGGING_ENDPOINT`: an `ERROR` block on stderr and nothing on stdout.
 - Exit codes are part of the contract: `server status` exits 3 when not running, `worktree` exits 1 on a typed failure and 2 on a usage error.
 - `step` sets `WT_ROOT`, `XDG_CACHE_HOME` and a failing `gh` for every command, so worktrees, downloads and GitHub calls stay in scratch.
 - Kill nothing by name. Stop a server with `rigging server stop <name>` from its app directory, or let `cleanup.ts` do it.
