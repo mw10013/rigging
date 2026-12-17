@@ -36,7 +36,7 @@ const commit = (files: Record<string, string>) => {
 
 const discovered = async () => {
   const exit = await runEffect(Share.discover(main));
-  return Exit.isSuccess(exit) ? exit.value.map((s) => s.path) : exit;
+  return Exit.isSuccess(exit) ? exit.value : exit;
 };
 
 const share = () => runEffect(Share.share(worktree, main));
@@ -151,14 +151,8 @@ describe("share", () => {
     expect(fs.readFileSync(path.join(worktree, ".env"), "utf8")).toBe("A=2\n");
   });
 
-  it("replaces a copied .env with the main checkout's content by a link", async () => {
+  it("refuses a file where the link goes, keeping it", async () => {
     write(worktree, ".env", "A=1\n");
-    expect(Exit.isSuccess(await share())).toBe(true);
-    expect(linkOf(".env")).toBe(path.join(main, ".env"));
-  });
-
-  it("refuses a copied .env that differs, keeping it", async () => {
-    write(worktree, ".env", "A=edited\n");
     expect(failure(await share())).toStrictEqual(
       Option.some(
         new Share.SharedPathError({
@@ -167,9 +161,8 @@ describe("share", () => {
         }),
       ),
     );
-    expect(fs.readFileSync(path.join(worktree, ".env"), "utf8")).toBe(
-      "A=edited\n",
-    );
+    expect(linkOf(".env")).toBeUndefined();
+    expect(fs.readFileSync(path.join(worktree, ".env"), "utf8")).toBe("A=1\n");
   });
 
   it("refuses a link that points elsewhere", async () => {

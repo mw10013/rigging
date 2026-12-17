@@ -16,10 +16,6 @@ export class SharedPathError extends Schema.TaggedError<SharedPathError>()(
   }
 }
 
-export interface Share {
-  readonly path: string;
-}
-
 const ENV_FILE = /(?:^|\/)\.env(?:\.[^/]+)?$/u;
 
 /**
@@ -47,51 +43,28 @@ export const discover = Effect.fn("Share.discover")(function* (main: string) {
       .readLink(path.join(main, entry))
       .pipe(Effect.match({ onFailure: () => true, onSuccess: () => false })),
   );
-  return paths.map((entry): Share => ({ path: entry }));
-});
-
-const isCopyOf = Effect.fn("Share.isCopyOf")(function* (
-  at: string,
-  target: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const [copy, original] = yield* Effect.all([fs.stat(at), fs.stat(target)]);
-  return (
-    copy.type === "File" &&
-    original.type === "File" &&
-    (yield* fs.readFileString(at)) === (yield* fs.readFileString(target))
-  );
+  return paths;
 });
 
 export const link = Effect.fn("Share.link")(function* (
   worktree: string,
   main: string,
-  shares: readonly Share[],
+  paths: readonly string[],
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  for (const share of shares) {
-    if (!(yield* fs.exists(path.join(worktree, path.dirname(share.path)))))
+  for (const relative of paths) {
+    if (!(yield* fs.exists(path.join(worktree, path.dirname(relative)))))
       continue;
-    const at = path.join(worktree, share.path);
-    const target = path.join(main, share.path);
+    const at = path.join(worktree, relative);
+    const target = path.join(main, relative);
     const existing = yield* fs.readLink(at).pipe(Effect.option);
     if (Option.contains(existing, target)) continue;
-    if (Option.isSome(existing))
+    if (Option.isSome(existing) || (yield* fs.exists(at)))
       return yield* new SharedPathError({ path: at, expected: target });
-    if (yield* fs.exists(at)) {
-      if (!(yield* isCopyOf(at, target)))
-        return yield* new SharedPathError({ path: at, expected: target });
-      yield* fs.remove(at);
-      yield* fs.symlink(target, at);
-      yield* Console.error(
-        `rigging worktree: replaced the copied ${share.path} with a link to the main checkout's, its content the same`,
-      );
-      continue;
-    }
     yield* fs.symlink(target, at);
     yield* Console.error(
-      `rigging worktree: linked ${share.path} to the main checkout's`,
+      `rigging worktree: linked ${relative} to the main checkout's`,
     );
   }
 });
