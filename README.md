@@ -52,6 +52,12 @@ A server picks its own port. The command writes `{"port": <n>, "url": "<optional
 file that `$RIGGING_ENDPOINT` names. A Vite server does it with the `serverEndpoint()` plugin
 from `core/server-endpoint`.
 
+For checkout cleanup, run the Effect `stopAllServers(checkoutPath)` from
+`@mw10013/rigging/core/server`. It stops recorded servers in the root and nested
+apps, returning their app directories and names. The target needs no installed
+dependencies. Discovery skips symlinks, `.git` and `node_modules`. Invalid records
+or shutdown failures fail the operation so callers can retain the checkout.
+
 `rigging local` runs this checkout's `dev` and `e2e` stages, named `<environment>-$USER`, so
 `$USER` must be lowercase letters and digits. `start` is `rigging server start` with
 `ALCHEMY_STAGE` and `SANDBOX_ENVIRONMENT` set in the command's environment, so `alchemy dev`

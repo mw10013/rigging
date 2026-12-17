@@ -4,10 +4,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { NodeServices } from "@effect/platform-node";
 import * as ByteSize from "effect/ByteSize";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+
+import { stopAllServers } from "#rigging/core/server.ts";
 
 import {
   agentOf,
@@ -168,6 +172,62 @@ beforeEach(() => {
 afterEach(() => {
   server("stop", "dev");
   fs.rmSync(checkout, { recursive: true, force: true });
+});
+
+describe("stopAllServers", () => {
+  const stopAll = () =>
+    Effect.runPromise(
+      stopAllServers(checkout).pipe(Effect.provide(NodeServices.layer)),
+    );
+
+  it("stops root and nested servers without installed dependencies and can repeat", async () => {
+    const nested = path.join(checkout, "apps", "web");
+    fs.mkdirSync(nested, { recursive: true });
+    for (const file of ["package.json", "server.mjs"])
+      fs.copyFileSync(path.join(checkout, file), path.join(nested, file));
+    try {
+      for (const dir of [checkout, nested]) {
+        const started = serverIn(
+          dir,
+          "start",
+          "dev",
+          "--",
+          "node",
+          "server.mjs",
+        );
+        expect(started.code, started.stderr).toBe(0);
+      }
+      expect(await stopAll()).toStrictEqual([
+        { dir: checkout, name: "dev" },
+        { dir: nested, name: "dev" },
+      ]);
+      for (const dir of [checkout, nested])
+        expect(serverIn(dir, "status", "dev").json.state).toBe("stopped");
+      expect(await stopAll()).toStrictEqual([]);
+    } finally {
+      serverIn(nested, "stop", "dev");
+    }
+  }, 60_000);
+
+  it("skips dependencies, Git metadata and links, but fails on an invalid server record", async () => {
+    const invalid = (dir: string) => {
+      const folder = path.join(dir, ".rigging", "servers", "dev");
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "record.json"), "{}");
+    };
+    const modules = path.join(checkout, "node_modules");
+    invalid(modules);
+    invalid(path.join(checkout, ".git"));
+    fs.symlinkSync(modules, path.join(checkout, "linked"));
+    fs.mkdirSync(path.join(checkout, "app", ".rigging"), { recursive: true });
+    fs.symlinkSync(
+      path.join(modules, ".rigging", "servers"),
+      path.join(checkout, "app", ".rigging", "servers"),
+    );
+    expect(await stopAll()).toStrictEqual([]);
+    invalid(checkout);
+    await expect(stopAll()).rejects.toThrow("Cannot safely stop");
+  });
 });
 
 describe("rigging server", () => {
