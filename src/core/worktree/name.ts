@@ -1,10 +1,3 @@
-/**
- * Worktree names. A name is a branch and a directory at once, so it is kebab
- * case, which both accept everywhere, and at most {@link NAME_MAX}
- * characters, below the length at which T3 Code hashes a directory name.
- *
- * @module
- */
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

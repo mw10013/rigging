@@ -23,7 +23,7 @@ import { stopAllServers } from "#rigging/core/server.ts";
 
 import * as Git from "./git.ts";
 import { firstFree, fromWords, NAME_MAX, type WorktreeName } from "./name.ts";
-import { run, stream } from "./process.ts";
+import { run, streamToStderr } from "./process.ts";
 import { share } from "./share.ts";
 
 export class InvalidNameError extends Schema.TaggedError<InvalidNameError>()(
@@ -164,7 +164,6 @@ export const create = Effect.fn("Worktree.create")(function* (
   } satisfies Created;
 });
 
-// Keep the receipt with the installation so deleting node_modules invalidates it.
 const installKey = Effect.fn("Worktree.installKey")(function* (
   directory: string,
 ) {
@@ -246,7 +245,7 @@ const install = Effect.fn("Worktree.install")(function* (directory: string) {
     const previous = yield* fs.readFileString(receipt).pipe(Effect.option);
     if (!Option.contains(previous, key)) {
       if (Option.isSome(previous)) yield* fs.remove(receipt);
-      yield* stream(directory, "vp", ["install", "--frozen-lockfile"]);
+      yield* streamToStderr(directory, "vp", ["install", "--frozen-lockfile"]);
       if (yield* fs.exists(modules)) yield* fs.writeFileString(receipt, key);
       return true;
     }
@@ -315,8 +314,6 @@ const stop = Effect.fn("Worktree.stop")(function* (directory: string) {
     ({ dir, name }) =>
       `rigging server stop ${name} in ${path.relative(directory, dir) || "."}`,
   );
-  // What is still running inside the worktree with no owner, a leaked workerd for one, would
-  // keep working in a directory that no longer exists.
   const orphans = yield* Effect.sync(() => orphansIn(directory));
   if (orphans.length > 0) {
     yield* Effect.sync(() => {

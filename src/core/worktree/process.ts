@@ -22,7 +22,6 @@ export interface Output {
 const lastLine = (text: string) =>
   text.trim().split("\n").at(-1) ?? "no output";
 
-/** `env` is added to the inherited environment. */
 export const capture = Effect.fn("Process.capture")(function* (
   directory: string,
   program: string,
@@ -72,8 +71,7 @@ export const run = Effect.fn("Process.run")(function* (
   return output.stdout;
 });
 
-/** Streams the program's output to stderr, keeping stdout for the JSON. */
-export const stream = Effect.fn("Process.stream")(function* (
+export const streamToStderr = Effect.fn("Process.streamToStderr")(function* (
   directory: string,
   program: string,
   args: readonly string[],

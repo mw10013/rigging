@@ -1,11 +1,3 @@
-/**
- * What a linked worktree takes from the main checkout, the files git does not
- * carry: every untracked `.env` and `.env.<suffix>`, at any depth, is symlinked
- * to the same relative path, so each app's values exist once and an edit in any
- * checkout is seen by all.
- *
- * @module
- */
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,7 +16,6 @@ export class SharedPathError extends Schema.TaggedError<SharedPathError>()(
   }
 }
 
-/** A path, relative to the checkout, that a worktree links to the main checkout's. */
 export interface Share {
   readonly path: string;
 }
@@ -32,10 +23,9 @@ export interface Share {
 const ENV_FILE = /(?:^|\/)\.env(?:\.[^/]+)?$/u;
 
 /**
- * The untracked paths of `main` to share, symlinks left out. `--directory`
- * reports a directory with nothing tracked inside as one entry ending in `/`,
- * so git never descends into `node_modules`, and no worktree could hold a path
- * beneath an untracked directory anyway.
+ * `--directory` reports a directory with nothing tracked inside as one entry
+ * ending in `/`, so git never descends into `node_modules`, and no worktree
+ * could hold a path beneath an untracked directory anyway.
  */
 export const discover = Effect.fn("Share.discover")(function* (main: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -73,12 +63,6 @@ const isCopyOf = Effect.fn("Share.isCopyOf")(function* (
   );
 });
 
-/**
- * Links each share whose parent folder the worktree has. A path that already
- * links to the main checkout's is left alone. A file with the main checkout's
- * content, the copy of `.env` an older `wt` made, becomes the link; anything
- * else in the way fails, so no differing file is lost.
- */
 export const link = Effect.fn("Share.link")(function* (
   worktree: string,
   main: string,

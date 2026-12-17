@@ -48,7 +48,6 @@ export const parseWorktrees = (porcelain: string): readonly Worktree[] =>
 
 export interface Repository {
   readonly root: string;
-  /** T3 Code groups worktrees by this. */
   readonly name: string;
   readonly hasOrigin: boolean;
 }
@@ -96,7 +95,6 @@ export const refExists = Effect.fn("Git.refExists")(function* (
   return output.exitCode === 0;
 });
 
-/** Offline, it carries on with the refs it has. */
 export const fetchOrigin = Effect.fn("Git.fetchOrigin")(function* (
   repository: Repository,
 ) {
