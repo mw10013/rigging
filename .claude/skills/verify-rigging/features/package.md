@@ -20,17 +20,17 @@ An app installs `@mw10013/rigging` and uses its library exports: the Vitest pres
 
 Preconditions:
 
-- Doctor passes. `E=$RUN/evidence/package`.
+- Doctor passes on the current run.
 - Network for `vp install` in the copy and for Playwright's Chromium download on a cold machine.
 
-- **Build and check the manifest.** From `$C`, run `vp test run scripts/build.test.ts > $E/build-test.out 2>&1`. Exit 0. It builds the package and checks the exports, bins and layer boundaries.
-- **Smoke.** From `$C`, run `vp run smoke > $E/smoke.out 2>&1`. Exit 0, and the last line is `smoke: mw10013-rigging-<version>.tgz passed in an empty repository and in an app`. The output shows `worktree list --json` in an empty repository, the unit and browser runs, and the e2e run against the `e2e` server.
-- **Failure keeps the copy.** On a failure the last line is `smoke: failed; <dir> keeps the app and its results`. Copy `<dir>/local/.test-results/` and `<dir>/local/.rigging/servers/e2e/runs/` into `$E`, then stop its server from `<dir>/local` with `$RIG server stop e2e` before you delete `<dir>`.
-- **Tarball by hand.** To drive another feature from the tarball, follow Launch in SKILL.md and swap `$RIG` for `vp dlx -s --package file:$RUN/scratch/mw10013-rigging-<version>.tgz rigging`.
+- **Build and check the manifest.** `step package/01-build-test --in {checkout} -- vp test run scripts/build.test.ts`. Exit 0. It builds the package and checks the exports, bins and layer boundaries.
+- **Smoke.** `step package/02-smoke --in {checkout} -- vp run smoke`. Exit 0, and the last line is `smoke: mw10013-rigging-<version>.tgz passed in an empty repository and in an app`. The output shows `worktree list --json` in an empty repository, the unit and browser runs, and the e2e run against the `e2e` server.
+- **Failure keeps the copy.** On a failure the last line is `smoke: failed; <dir> keeps the app and its results`. Copy `<dir>/local/.test-results/` and `<dir>/local/.rigging/servers/e2e/runs/` into `{evidence}` with `cp -R` steps, then stop its server with `step package/03-stop --in <dir>/local -- rigging server stop e2e` before you delete `<dir>`.
+- **Tarball by hand.** To drive another feature from the tarball, begin the run with `doctor.ts --new --tarball`. Every step's `rigging` then runs `vp dlx -s --package file:<tgz> rigging`, and `build.txt` names the tarball.
 
 ## Gotchas
 
 - smoke works in a temp folder from `fs.makeTempDirectory`, not `$RUN/scratch`, and deletes it on success. Its saved output is the evidence.
 - smoke strips the checkout's `node_modules/.bin` from `PATH` so the app runs only the tarball's `rigging`. A hand-run copy without that runs the source-linked bin and proves nothing about the tarball.
-- `npm pack dist` with a relative name packs the npm registry package `dist`. Pass the absolute path `$C/dist`.
-- `pkg-lint` has no drive yet. `vp check` in `$C` runs rigging's own config, which imports the rules from source, not from the tarball.
+- `npm pack dist` with a relative name packs the npm registry package `dist`. Pass the absolute path of the checkout's `dist`, as Doctor does.
+- `pkg-lint` has no drive yet. `vp check` in the checkout runs rigging's own config, which imports the rules from source, not from the tarball.

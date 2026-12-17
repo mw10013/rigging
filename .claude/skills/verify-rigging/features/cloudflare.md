@@ -14,17 +14,17 @@ The `cloudflare` layer's commands run an app's stages. `rigging local` runs this
 
 - An app's scripts: `vp run dev` (`rigging local start dev -- vp run dev:alchemy`), `vp run db:reset`, `vp run stage up staging`.
 - `vp exec rigging local|stage|logs ...` in an app with the optional Alchemy peers.
-- From this checkout: `$RIG local|stage|logs ...` from inside the app's directory.
+- From this checkout: `step ... --in app -- rigging local|stage|logs ...`.
 
 ## Driving it with the rigging CLI
 
 Preconditions:
 
-- Doctor passes. `E=$RUN/evidence/cloudflare`. The scratch app and `serve.mjs` from [server.md](./server.md) exist at `$A`.
+- Doctor passes on the current run. The scratch app from `fixtures/app` exists: `step cloudflare/00-app -- cp -R {fixtures}/app {scratch}/app`, as in [server.md](./server.md).
 - `$USER` is lowercase letters and digits.
 
-- **Local start.** From `$A`, run `$RIG local start dev -- node serve.mjs`. Exit 0, `state: "running"`. Second view: `curl -s http://127.0.0.1:<port>/` prints `verify-app stage=dev-$USER`, and the run log's first line holds `stage=dev-$USER`. Stop it with `$RIG server stop dev`, then copy the run log into `$E`.
-- **Workflow.** From `$A`, run `$RIG stage workflow`. Exit 0, stdout `wrote .github/workflows/rigging-deploy.yml; commit it and push it to main, then production`. Second view: the file exists. Add `"rigging": {"deployPathsIgnore": ["notes/**"]}` to `package.json`, rerun, and the file's `paths-ignore` lists `notes/**`.
+- **Local start.** `step cloudflare/01-local-start --in app -- rigging local start dev -- node serve.ts`. Exit 0, `state: "running"`. Second views: `step cloudflare/02-curl -- curl -s http://127.0.0.1:<port>/` prints `verify-app stage=dev-<user>`, and `step cloudflare/03-log --in app -- rigging server logs dev -n 2` shows `stage=dev-<user>` on the start line. Stop it with `step cloudflare/04-stop --in app -- rigging server stop dev`. Cleanup keeps the run log.
+- **Workflow.** `step cloudflare/05-workflow --in app -- rigging stage workflow`. Exit 0, stdout `wrote .github/workflows/rigging-deploy.yml; commit it and push it to main, then production`. Second view: `step cloudflare/06-file --in app -- cat .github/workflows/rigging-deploy.yml`. To prove `deployPathsIgnore`, add `"rigging": {"deployPathsIgnore": ["notes/**"]}` to `app/package.json` with your editor, rerun the step as `07-workflow`, and the file's `paths-ignore` lists `notes/**`.
 - **Unreachable, by prerequisite.** Record the command and its failure; do not stand in another path.
   - `local destroy dev`: an Alchemy app (`alchemy.run.ts`, `alchemy` installed). In a plain app it stops the server, then fails `DestroyError` (`Stack entrypoint 'alchemy.run.ts' does not exist`).
   - `stage up|check <stage>`: `stacks/stage-env.ts` in the app, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` with Account API Tokens Edit, a GitHub token with `repo`, `@alchemy.run/github`, and an `origin` on GitHub holding the workflow on `main` and the stage's branch. Without the module, `check` and `up --dry-run` exit 1 with `cannot load <app>/stacks/stage-env.ts`.

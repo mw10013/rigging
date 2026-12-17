@@ -14,5 +14,11 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "src/**/*.ts", "scripts/**/*.ts", "verification/**/*.ts"]
+  "include": [
+    "*.ts",
+    "src/**/*.ts",
+    "scripts/**/*.ts",
+    "verification/**/*.ts",
+    ".claude/skills/**/*.ts"
+  ]
 }

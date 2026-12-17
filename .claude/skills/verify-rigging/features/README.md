@@ -1,30 +1,27 @@
 # rigging verification map
 
-This directory is the maintained source for verifying what a user of `@mw10013/rigging` sees. Read the index, then use the feature's file as the recipe. [SKILL.md](../SKILL.md) defines `C`, `RUN`, `RIG`, Launch, Doctor, Evidence and Cleanup.
+This directory is the maintained source for verifying what a user of `@mw10013/rigging` sees. Read the index, then use the feature's file as the recipe. [SKILL.md](../SKILL.md) defines the run (`$RUN`), the helpers, Launch, Doctor, Evidence and Cleanup. In every recipe, `step` is `vpx .claude/skills/verify-rigging/scripts/step.ts`, run from the checkout's root.
 
 ## Baseline preconditions
 
-- The checkout under test has run `vp install`, and Doctor passes.
-- `RUN=$C/.test-results/verify-rigging/<STAMP>` exists with `scratch/` and `evidence/`.
-- No server recorded under `$C/.test-results/verify-rigging` is running.
-- `node`, `git`, `ps`, `lsof` and `curl` are on `PATH`.
-- Drive only scratch repositories and scratch apps under `$RUN/scratch`. Never run a mutating command in a real project or in `$C` itself.
+- The checkout under test has run `vp install`, `doctor.ts --new` began the run, and Doctor passes. Doctor checks the tools, the build and servers earlier runs left.
+- Drive only scratch repositories and scratch apps under `$RUN/scratch`. Never run a mutating command in a real project or in the checkout itself.
 
 ## Driving conventions
 
-- Run the CLI from source as `$RIG <group> ...` unless the recipe says tarball. Name which one in the evidence.
-- Run each command from the directory the recipe names. rigging finds the app root and the repository from the working directory.
-- Commands that print JSON print one document on stdout and human lines on stderr. Assert on stdout's JSON and keep stderr.
+- Run every command through `step`, as `rigging <group> ...`. The run's build, source or tarball, decides which `rigging` runs, and `build.txt` names it.
+- Give each step the `--in` the recipe names. rigging finds the app root and the repository from the working directory, and scratch itself sits inside the checkout.
+- Commands that print JSON print one document on stdout and human lines on stderr. Assert on stdout's JSON and keep stderr. A failure the CLI parser reports, such as `server port` without `RIGGING_ENDPOINT`, prints an `ERROR` block on stderr and nothing on stdout.
 - Exit codes are part of the contract: `server status` exits 3 when not running, `worktree` exits 1 on a typed failure and 2 on a usage error.
-- Set `WT_ROOT=$RUN/scratch/worktrees` on every `worktree` command.
-- Kill nothing by name. Stop a server with `$RIG server stop <name>` from its app directory.
+- `step` sets `WT_ROOT`, `XDG_CACHE_HOME` and a failing `gh` for every command, so worktrees, downloads and GitHub calls stay in scratch.
+- Kill nothing by name. Stop a server with `rigging server stop <name>` from its app directory, or let `cleanup.ts` do it.
 
 ## Proof and skip reporting
 
-- Record each step as `.cmd`, `.out`, `.err` and `.exit` files in `$RUN/evidence/<feature>/`.
+- `step` records each step as `.json`, `.out`, `.err` and `.exit` files in `$RUN/evidence/<feature>/`.
 - Follow each claim with a second view: `git`, `ls`, `ps -p`, `curl`, or the run log.
-- Copy run logs into the evidence before cleanup.
-- Record the commit and whether the run used source or the tarball.
+- Cleanup copies the run logs left in scratch. Copy a log a drive deletes before the step that deletes it.
+- Doctor records the commit and whether the run used source or the tarball in `$RUN/evidence/build.txt`.
 - Report an unreachable feature with the command tried and the missing prerequisite. Do not report it as verified through another path.
 
 ## Feature entry contract
@@ -33,7 +30,7 @@ Each feature file starts with an H1 title and one paragraph describing what the 
 
 1. `Sub-features`: short IDs, one line each.
 2. `How to get to it (user POV)`: every user entry point.
-3. `Driving it with the rigging CLI`: `Preconditions:`, then labeled bullets that pair a user action with its exact command and the observable result.
+3. `Driving it with the rigging CLI`: `Preconditions:`, then labeled bullets that pair a user action with its exact `step` and the observable result.
 4. `Gotchas`: traps that waste or invalidate a run.
 
 ## Features
