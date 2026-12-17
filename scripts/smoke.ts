@@ -46,6 +46,15 @@ const pack = Effect.fn("Smoke.pack")(function* (scratch: string) {
   return path.join(scratch, packed.trim().split("\n").at(-1) ?? "");
 });
 
+const decodeWorktrees = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      worktree: Schema.Literal(1),
+      worktrees: Schema.Tuple([Schema.Struct({ main: Schema.Literal(true) })]),
+    }),
+  ),
+);
+
 /** `vp dlx` installs required peers only, so the bin must load with nothing else beside it. */
 const inEmptyRepository = Effect.fn("Smoke.inEmptyRepository")(function* (
   scratch: string,
@@ -53,13 +62,13 @@ const inEmptyRepository = Effect.fn("Smoke.inEmptyRepository")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const repository = path.join(scratch, "empty");
+  const dlx = ["dlx", "-s", "--package", `file:${tarball}`, "rigging"];
+  const vp = path.join(ROOT, "node_modules/.bin/vp");
   yield* fs.makeDirectory(repository);
   yield* run(repository, "git", ["init", "--quiet"]);
-  yield* stream(
-    repository,
-    path.join(ROOT, "node_modules/.bin/vp"),
-    ["dlx", "-s", "--package", `file:${tarball}`, "rigging"],
-    APP_ENV,
+  yield* stream(repository, vp, dlx, APP_ENV);
+  yield* decodeWorktrees(
+    yield* run(repository, vp, [...dlx, "worktree", "list", "--json"], APP_ENV),
   );
 });
 

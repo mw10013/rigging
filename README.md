@@ -25,6 +25,7 @@ rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stag
 rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
 rigging refs path <name>                      # the source folder of a dependency or tool, at the version in use
 rigging refs list                             # every ref, its version and whether it is cached
+rigging worktree new|init|cleanup|remove|list # task worktrees of any Git repository
 ```
 
 `rigging server` needs `ps` and `lsof` on `PATH` (macOS has both; on Linux, install `lsof`). Without one, `start` fails with `ToolMissingError` before it launches anything.
@@ -216,6 +217,32 @@ Packages released together from one commit share one copy. A copy never changes 
 cache and downloads nothing.
 
 `path` needs `git` and `tar`. A tool ref needs its tool on `PATH`.
+
+## `rigging worktree`
+
+`rigging worktree` makes and removes Git worktrees for tasks, in any repository, so it runs
+without installing rigging. Quote the spec: a floor resolves a new release at once, where
+`@latest` waits out pnpm's `minimumReleaseAge`.
+
+```sh
+vp dlx -s --package '@mw10013/rigging@>=0.21.0' rigging worktree new fix plan labels
+```
+
+```sh
+rigging worktree new <words...> [--from <ref>] [--exact]   # a worktree and branch named for the words
+rigging worktree init [worktree]                           # link the main checkout's .env files, install
+rigging worktree cleanup [worktree]                        # stop its servers and orphans, keep it
+rigging worktree remove [worktree] [--force]               # stop, then remove it and its branch once landed
+rigging worktree list [--json]                             # this repository's worktrees
+```
+
+A worktree lives at `~/.t3/worktrees/<repo>/<name>` (`WT_ROOT` replaces `~/.t3/worktrees`), the
+layout T3 Code lists. `new` starts from origin's default branch, links every untracked `.env` and
+`.env.<suffix>` to the main checkout's, and runs `vp install --frozen-lockfile` when the package
+files changed since the last install. `remove` refuses uncommitted changes, and refuses commits
+not on the base unless a merged pull request carries the branch's tip or `--force` is given.
+Every command but a plain `list` prints one JSON document on stdout, `{ "worktree": 1, ... }`,
+success or failure, and human lines on stderr. A failure exits 1, a usage error 2.
 
 ## Testing
 
