@@ -18,7 +18,6 @@ import * as Predicate from "effect/Predicate";
 export interface Orphan {
   readonly pid: number;
   readonly command: string;
-  readonly cwd: string;
 }
 
 const STOP_GRACE = Duration.seconds(3);
@@ -109,19 +108,34 @@ const cwdsOf = (pids: readonly number[]) => {
   );
 };
 
+/** The roots and every process below them, since stopping a wrapper such as `sh` or `pnpm` leaves its children running. */
+const withDescendants = (
+  roots: readonly Process[],
+  processes: readonly Process[],
+): readonly Orphan[] => {
+  const children = new Map<number, Process[]>();
+  for (const entry of processes)
+    children.set(entry.ppid, [...(children.get(entry.ppid) ?? []), entry]);
+  const found = [...roots];
+  for (const { pid } of found) found.push(...(children.get(pid) ?? []));
+  return found.map(({ pid, command }) => ({ pid, command }));
+};
+
 export const orphansIn = (directory: string): readonly Orphan[] => {
   const root = fs.realpathSync(directory);
-  const parentless = orphaned(
-    parseProcesses(output("ps", ["-A", "-o", "pid=,ppid=,comm="])),
+  const processes = parseProcesses(
+    output("ps", ["-A", "-o", "pid=,ppid=,comm="]),
   );
+  const parentless = orphaned(processes);
   if (parentless.length === 0) return [];
   const cwds = cwdsOf(parentless.map(({ pid }) => pid));
-  return parentless.flatMap(({ pid, command }) => {
-    const cwd = cwds.get(pid);
-    return cwd !== undefined && isWithin(cwd, root)
-      ? [{ pid, command, cwd }]
-      : [];
-  });
+  return withDescendants(
+    parentless.filter(({ pid }) => {
+      const cwd = cwds.get(pid);
+      return cwd !== undefined && isWithin(cwd, root);
+    }),
+    processes,
+  );
 };
 
 const alive = (pid: number) => {
