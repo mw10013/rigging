@@ -14,7 +14,7 @@ export const PASSED = "Model checking completed. No error has been found.";
  * and returns its output. A broken rule is TLC's answer, not a failure, so the exit code is not read.
  * `spec` sits inside the repo so mise finds `mise.toml`; `-metadir` keeps TLC's `states/` out of it.
  */
-export const tlc = Effect.fn("Tlc.check")(function* (
+export const tlc = Effect.fn("Tlc.tlc")(function* (
   spec: string,
   config: string,
 ) {

@@ -34,6 +34,15 @@ class ModelCheckFailedError extends Data.TaggedError("ModelCheckFailedError")<{
   }
 }
 
+class SyncCommitMissingError extends Data.TaggedError(
+  "SyncCommitMissingError",
+)<{ readonly skill: string }> {
+  readonly [Runtime.errorReported] = false;
+  override get message() {
+    return `no sync commit found in ${this.skill}`;
+  }
+}
+
 class CoveredCodeChangedError extends Data.TaggedError(
   "CoveredCodeChangedError",
 )<{ readonly sync: string }> {
@@ -84,10 +93,10 @@ const check = Effect.gen(function* () {
   const conformance = yield* checkModel("Conformance.tla", "Conformance.cfg");
   if (conformance.passed) yield* Console.log("ok");
   else {
+    const output = conformance.output.split("\n");
+    const start = output.findIndex((line) => line.startsWith("Starting..."));
     yield* Console.log(
-      conformance.output
-        .slice(conformance.output.indexOf("Starting..."))
-        .split("\n")
+      (start === -1 ? [] : output.slice(start))
         .filter((line) => !/^(?:Starting|Finished)/u.test(line))
         .slice(0, 40)
         .join("\n"),
@@ -124,7 +133,7 @@ const check = Effect.gen(function* () {
   )?.groups?.sync;
   if (sync === undefined) {
     yield* Console.log(`FAIL: no sync commit found in ${SKILL}`);
-    return yield* new ModelCheckFailedError({ out });
+    return yield* new SyncCommitMissingError({ skill: SKILL });
   }
   yield* Console.log(
     `== covered code against the sync commit ${sync.slice(0, 12)}`,
