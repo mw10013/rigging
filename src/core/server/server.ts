@@ -836,7 +836,7 @@ const waitAnswering = Effect.fn("Server.waitAnswering")(function* (
   }
 });
 
-const stopRecorded = Effect.fn("Server.stopRecorded")(function* (
+export const stopRecorded = Effect.fn("Server.stopRecorded")(function* (
   root: string,
   name: ServerName,
   record: ServerRecord,
