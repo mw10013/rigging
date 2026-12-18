@@ -63,6 +63,24 @@ snapshots:
 
 let scratch: string;
 
+const GITHUB_STUB = `import * as fs from "node:fs";
+const routes = JSON.parse(process.env.GITHUB_ROUTES ?? "{}");
+globalThis.fetch = async (input) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  fs.appendFileSync(process.env.GITHUB_LOG, url.href + "\\n");
+  const route = routes[url.origin + url.pathname];
+  if (route === undefined) throw new TypeError("offline");
+  return Response.json(route.body, { status: route.status });
+};
+`;
+
+const requested = () => {
+  const log = path.join(scratch, "github.log");
+  return fs.existsSync(log)
+    ? fs.readFileSync(log, "utf8").trim().split("\n")
+    : [];
+};
+
 const install = (importer: string, declared: string, manifest: object) => {
   const directory = path.join(
     scratch,
@@ -114,6 +132,8 @@ const run = (
     env: {
       ...process.env,
       XDG_CACHE_HOME: path.join(scratch, "cache"),
+      NODE_OPTIONS: `--import ${path.join(scratch, "github.mjs")}`,
+      GITHUB_LOG: path.join(scratch, "github.log"),
       ...env,
     },
     encoding: "utf8",
@@ -127,6 +147,7 @@ beforeEach(() => {
   scratch = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "rigging-refs-")),
   );
+  fs.writeFileSync(path.join(scratch, "github.mjs"), GITHUB_STUB);
   fs.mkdirSync(path.join(scratch, "project", ".git"), { recursive: true });
   fs.mkdirSync(path.join(scratch, "project", "packages", "app"), {
     recursive: true,
@@ -158,6 +179,7 @@ describe("rigging refs path", () => {
       expect(result.stdout).toBe("");
       expect(result.stderr).toContain("no ref named nope");
       expect(result.stderr).toMatch(/available: .*effect.*t3code/u);
+      expect(result.stderr).toContain("GitHub search failed");
     },
     TIMEOUT,
   );
@@ -251,7 +273,7 @@ describe("rigging refs with package.json refs", () => {
     () => {
       const result = rigging(path.join(scratch, "project"), "list");
       expect(result.code).toBe(0);
-      expect(result.stdout).toMatch(/^cloudflare-docs\s+production\s+global/mu);
+      expect(result.stdout).toMatch(/^t3code\s.*\sglobal\s/mu);
     },
     TIMEOUT,
   );
@@ -318,6 +340,148 @@ describe("rigging refs with package.json refs", () => {
         expect(result.stdout.trim()).toBe(copy);
       }
       for (const { copy } of cached) expect(fs.existsSync(copy)).toBe(true);
+    },
+    TIMEOUT,
+  );
+});
+
+describe("rigging refs with GitHub repositories", () => {
+  const remotes = () => ({
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://github.com/",
+  });
+
+  it(
+    "resolves a slug in any case to one copy, then the cached repository by its name",
+    () => {
+      const remote = path.join(
+        scratch,
+        "remotes",
+        "UsefulSoftwareCo",
+        "executor.git",
+      );
+      fs.mkdirSync(remote, { recursive: true });
+      git(remote, "init", "-q");
+      git(remote, "commit", "-q", "--allow-empty", "-m", "head");
+      const copy = path.join(
+        scratch,
+        "cache",
+        "rigging",
+        "refs",
+        "v1",
+        `UsefulSoftwareCo/executor@${git(remote, "rev-parse", "HEAD")}`,
+      );
+      fs.mkdirSync(copy, { recursive: true });
+      const project = path.join(scratch, "project");
+      const env = {
+        ...remotes(),
+        GITHUB_ROUTES: JSON.stringify({
+          "https://api.github.com/repos/usefulsoftwareco/EXECUTOR": {
+            status: 200,
+            body: { full_name: "UsefulSoftwareCo/executor" },
+          },
+        }),
+      };
+      for (const name of [
+        "usefulsoftwareco/EXECUTOR",
+        "UsefulSoftwareCo/executor",
+        "executor",
+      ]) {
+        const result = run(project, ["path", name], env);
+        expect(result.stderr).toBe("");
+        expect(result.stdout.trim()).toBe(copy);
+      }
+      expect(requested()).toEqual([
+        "https://api.github.com/repos/usefulsoftwareco/EXECUTOR",
+      ]);
+      const listed = run(project, ["list"], env);
+      expect(listed.stdout).toMatch(
+        new RegExp(
+          `^UsefulSoftwareCo/executor\\s+default branch\\s+cached\\s+${copy}$`,
+          "mu",
+        ),
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "fails naming a slug GitHub does not have",
+    () => {
+      const result = run(path.join(scratch, "project"), ["path", "a/missing"], {
+        GITHUB_ROUTES: JSON.stringify({
+          "https://api.github.com/repos/a/missing": { status: 404, body: {} },
+        }),
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("GitHub has no repository a/missing");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "lists GitHub's repositories with a missing ref's name, by stars, and downloads nothing",
+    () => {
+      const repository = (full_name: string, stars: number) => ({
+        full_name,
+        stargazers_count: stars,
+        description: `${full_name} description`,
+      });
+      const result = run(path.join(scratch, "project"), ["path", "executor"], {
+        GITHUB_ROUTES: JSON.stringify({
+          "https://api.github.com/search/repositories": {
+            status: 200,
+            body: {
+              items: [
+                repository("someone/executor-tools", 900),
+                repository("someone/executor", 5),
+                repository("UsefulSoftwareCo/executor", 120),
+              ],
+            },
+          },
+        }),
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toMatch(
+        /UsefulSoftwareCo\/executor {2}★120 {2}UsefulSoftwareCo\/executor description\n.*someone\/executor {2}★5/u,
+      );
+      expect(result.stderr).not.toContain("executor-tools");
+      expect(result.stderr).toContain(
+        "Run `rigging refs path <owner>/<repo>` with the one the user means.",
+      );
+      expect(
+        fs.existsSync(
+          path.join(scratch, "cache", "rigging", "refs", "v1", "index"),
+        ),
+      ).toBe(false);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "lists the closest repositories when none has the missing ref's name",
+    () => {
+      const result = run(path.join(scratch, "project"), ["path", "exec"], {
+        GITHUB_ROUTES: JSON.stringify({
+          "https://api.github.com/search/repositories": {
+            status: 200,
+            body: {
+              items: [
+                {
+                  full_name: "a/executor",
+                  stargazers_count: 1,
+                  description: null,
+                },
+              ],
+            },
+          },
+        }),
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("the closest:");
+      expect(result.stderr).toMatch(/^ {2}a\/executor {2}★1$/mu);
     },
     TIMEOUT,
   );

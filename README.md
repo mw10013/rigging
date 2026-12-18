@@ -160,10 +160,11 @@ at the exact version the project uses. Run it as `vp exec rigging refs ...` from
 project, or pass `-p <dir>`.
 
 ```sh
-vp exec rigging refs path effect            # prints the absolute path of the effect source
-vp exec rigging refs path platform-node     # @effect/platform-node, by the name after the slash
-vp exec rigging refs path cloudflare-docs   # a global ref
-vp exec rigging refs list                   # every ref: name, version, origin, path or not downloaded
+vp exec rigging refs path effect                     # prints the absolute path of the effect source
+vp exec rigging refs path platform-node              # @effect/platform-node, by the name after the slash
+vp exec rigging refs path UsefulSoftwareCo/executor  # a GitHub repository at its default branch
+vp exec rigging refs path executor                   # the same repository, once cached
+vp exec rigging refs list                            # every ref: name, version, origin, path or not downloaded
 ```
 
 `path` prints only the path on stdout and downloads the source first if the cache lacks it. It
@@ -187,35 +188,38 @@ resolves a name in this order:
 4. A ref the project's `package.json` declares under `rigging.refs` (see
    [Project refs](#project-refs)).
 5. A global ref: a row in rigging's table, or a package installed with `vp install -g`.
-6. A scoped package whose name after the slash equals the input. With more than one, `path` lists
+6. A cached repository whose name, or owner and name, equals the input, ignoring case and
+   punctuation. With more than one, `path` lists them and fails.
+7. A scoped package whose name after the slash equals the input. With more than one, `path` lists
    them and fails.
 
-Otherwise `path` fails with `no ref named <name>` and lists the available names.
+Otherwise `path` fails with `no ref named <name>`, lists up to 10 GitHub repositories with that
+name by stars (or the 5 closest), and downloads nothing. Without GitHub's search it lists the
+available names. GitHub calls use `GH_TOKEN`, `GITHUB_TOKEN` or the `gh` login when there is one,
+since GitHub allows only 10 searches a minute without one.
+
+An `<owner>/<repo>` input names a GitHub repository at its default branch. GitHub gives its
+canonical name, so case variants and renamed repositories share one copy. It is checked against
+GitHub at most once a day and is then a cached repository.
 
 A package's source comes from GitHub. The `repository` field of its npm manifest names the
 repository and the package's folder in it. The commit is the first tag that exists of
 `<name>@<version>`, `v<version>` and `<version>`. Only GitHub repositories are supported.
 
-The global table holds these refs:
+The global table holds one ref:
 
-| Name              | Repository                   | Version                   |
-| ----------------- | ---------------------------- | ------------------------- |
-| `cloudflare-docs` | `cloudflare/cloudflare-docs` | branch `production`       |
-| `cursor-plugins`  | `cursor/plugins`             | branch `main`             |
-| `executor`        | `UsefulSoftwareCo/executor`  | branch `v2`               |
-| `kody`            | `kody-hq/kody`               | branch `main`             |
-| `rat-stack`       | `joelhooks/rat-stack`        | branch `main`             |
-| `t3code`          | `pingdotgg/t3code`           | the tag of `t3 --version` |
+| Name     | Repository         | Version                   |
+| -------- | ------------------ | ------------------------- |
+| `t3code` | `pingdotgg/t3code` | the tag of `t3 --version` |
 
-A branch ref is checked against GitHub at most once a day. A tool ref follows the version its
-command prints. When either moves to a new commit, the cache keeps the new copy and the one
-before it, and deletes older copies of that ref.
+A tool ref follows the version its command prints. When a repository or a tool ref moves to a new
+commit, the cache keeps the new copy and the one before it, and deletes older copies of that ref.
 
 The cache lives in `$XDG_CACHE_HOME/rigging/refs/v1` (default `~/.cache/rigging/refs/v1`) and
 every project shares it. Each copy is `<owner>/<repo>@<commit>/`, the full tree at that commit.
 Packages released together from one commit share one copy. A copy never changes once written, so
 `path` needs no network for a package version it has resolved before. `list` reads the lock and the
-cache and downloads nothing.
+cache, shows each cached repository with the origin `cached`, and downloads nothing.
 
 `path` needs `git` and `tar`. A tool ref needs its tool on `PATH`.
 

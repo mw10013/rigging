@@ -2,7 +2,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 export const Repo = Schema.String.check(
-  Schema.isPattern(/^[\w.-]+\/[\w.-]+$/u),
+  Schema.isPattern(/^(?!\.\.?\/)[\w.-]+\/(?!\.\.?$)[\w.-]+$/u),
 ).pipe(Schema.brand("Repo"));
 export type Repo = typeof Repo.Type;
 

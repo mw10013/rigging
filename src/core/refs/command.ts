@@ -10,8 +10,10 @@ import * as Option from "effect/Option";
 
 import * as Cache from "./cache.ts";
 import * as Context from "./context.ts";
+import * as GitHub from "./github.ts";
 import type * as PnpmLock from "./pnpm-lock.ts";
 import * as Refs from "./refs.ts";
+import { Repo } from "./source.ts";
 
 const userError = Effect.mapError(
   (cause: { readonly message: string }) =>
@@ -46,30 +48,82 @@ const bundlerOf = ({
 }: Extract<Refs.Ref, { readonly _tag: "Bundled" }>) =>
   `${bundler.name}@${bundler.version}`;
 
+const show = Effect.fnUntraced(function* (
+  ref: Refs.Ref,
+  others: readonly PnpmLock.Install[],
+) {
+  const located = yield* Cache.materialize(yield* Cache.root, ref).pipe(
+    userError,
+  );
+  if (ref._tag === "Bundled")
+    yield* Console.error(
+      `${ref.package.name} ${ref.package.version} bundled in ${bundlerOf(ref)}`,
+    );
+  yield* alsoInLock(others);
+  yield* Console.log(located);
+});
+
+const SEARCH_EXACT = 10;
+const SEARCH_CLOSEST = 5;
+
+const repositoryLine = (repository: GitHub.Repository) =>
+  [
+    `  ${repository.full_name}`,
+    `★${String(repository.stargazers_count)}`,
+    (repository.description ?? "").replaceAll(/\s+/gu, " ").trim(),
+  ]
+    .filter((cell) => cell !== "")
+    .join("  ");
+
+const missing = (name: string, available: readonly string[]) =>
+  GitHub.search(name).pipe(
+    Effect.map((repositories) => {
+      const exact = repositories
+        .filter((repository) => Refs.namesRepo(name, repository.full_name))
+        .toSorted((a, b) => b.stargazers_count - a.stargazers_count)
+        .slice(0, SEARCH_EXACT);
+      const shown =
+        exact.length > 0 ? exact : repositories.slice(0, SEARCH_CLOSEST);
+      return shown.length === 0
+        ? `no ref named ${name}, and no GitHub repository matches it; available: ${available.join(", ")}`
+        : [
+            exact.length > 0
+              ? `no ref named ${name}; GitHub repositories named ${name}:`
+              : `no ref named ${name}, and no GitHub repository has that name; the closest:`,
+            ...shown.map(repositoryLine),
+            "Run `rigging refs path <owner>/<repo>` with the one the user means.",
+          ].join("\n");
+    }),
+    Effect.catch((error) =>
+      Effect.succeed(
+        `no ref named ${name}; available: ${available.join(", ")}\nGitHub search failed: ${error.message}`,
+      ),
+    ),
+    Effect.flatMap(fail),
+  );
+
 const path = Command.make(
   "path",
   {
     name: Argument.String("name").pipe(
       Argument.withDescription(
-        "A package name from the project's lock, a global tool, or the part of a scoped name after the slash",
+        "A package name from the project's lock, a global tool, a GitHub <owner>/<repo>, a cached repository's name, or the part of a scoped name after the slash",
       ),
     ),
     project,
   },
   Effect.fn("Refs.path")(function* ({ name, project }) {
     const context = yield* Context.load(project).pipe(userError);
+    const slug = Repo.makeOption(name);
+    if (Option.isSome(slug)) {
+      const cached = Refs.cachedRepo(context, slug.value);
+      const repo = Option.isSome(cached)
+        ? cached.value
+        : yield* GitHub.canonical(slug.value).pipe(userError);
+      return yield* show({ _tag: "Repo", repo }, []);
+    }
     yield* Match.valueTags(Refs.resolve(context, name), {
-      Found: ({ ref, others }) =>
-        Effect.gen(function* () {
-          const cache = yield* Cache.root;
-          const located = yield* Cache.materialize(cache, ref).pipe(userError);
-          if (ref._tag === "Bundled")
-            yield* Console.error(
-              `${ref.package.name} ${ref.package.version} bundled in ${bundlerOf(ref)}`,
-            );
-          yield* alsoInLock(others);
-          yield* Console.log(located);
-        }),
+      Found: ({ ref, others }) => show(ref, others),
       Ambiguous: ({ candidates }) =>
         fail(
           [
@@ -80,14 +134,13 @@ const path = Command.make(
             ),
           ].join("\n"),
         ),
-      Missing: ({ available }) =>
-        fail(`no ref named ${name}; available: ${available.join(", ")}`),
+      Missing: ({ available }) => missing(name, available),
     });
   }, Effect.provide(FetchHttpClient.layer)),
 ).pipe(
   Command.withShortDescription("Print the path of a ref's source"),
   Command.withDescription(
-    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. Next a repository at a tag that the project's package.json declares under rigging.refs. A tool resolves from the global table or vp's global npm installs.",
+    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. Next a repository at a tag that the project's package.json declares under rigging.refs. A tool resolves from the global table or vp's global npm installs. A GitHub <owner>/<repo> resolves to its default branch, checked daily; once cached, its name alone resolves too. When nothing matches, path lists the GitHub repositories with that name and downloads nothing.",
   ),
   Command.withExamples([
     {
@@ -99,8 +152,9 @@ const path = Command.make(
       description: "Resolve @effect/platform-node by its unscoped name",
     },
     {
-      command: "vp exec rigging refs path cloudflare-docs",
-      description: "Print the Cloudflare docs source, refreshed daily",
+      command: "vp exec rigging refs path cloudflare/cloudflare-docs",
+      description:
+        "Print the Cloudflare docs source at its default branch, refreshed daily",
     },
   ]),
 );
@@ -110,7 +164,7 @@ const origin = (ref: Refs.Ref) =>
     Lock: () => "lock",
     NpmGlobal: () => "global npm",
     Bundled: (bundled) => `bundled in ${bundlerOf(bundled)}`,
-    Branch: () => "global",
+    Repo: () => "cached",
     Command: () => "global",
     Tag: () => "package.json",
   });
@@ -143,7 +197,7 @@ const list = Command.make(
 ).pipe(
   Command.withShortDescription("List the project's refs and their cache state"),
   Command.withDescription(
-    "List the workspace package's direct dependencies, the refs its package.json declares and every global ref: name, version, origin (lock, package.json, global npm, global) and the cached path, or not downloaded. Reads the lock, the installed manifests and the cache; downloads no source.",
+    "List the workspace package's direct dependencies, the refs its package.json declares, every global ref and every cached repository: name, version, origin (lock, package.json, global npm, global, cached) and the cached path, or not downloaded. Reads the lock, the installed manifests and the cache; downloads no source.",
   ),
   Command.withExamples([
     {

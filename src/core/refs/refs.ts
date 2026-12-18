@@ -1,25 +1,16 @@
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 
 import * as PnpmLock from "./pnpm-lock.ts";
 import { Repo } from "./source.ts";
 
-type Global =
-  | { readonly repo: string; readonly branch: string }
-  | {
-      readonly repo: string;
-      readonly command: readonly [string, ...string[]];
-      readonly tag?: string;
-    };
+interface Global {
+  readonly repo: string;
+  readonly command: readonly [string, ...string[]];
+  readonly tag?: string;
+}
 
 export const GLOBALS: Readonly<Record<string, Global>> = {
-  "cloudflare-docs": {
-    repo: "cloudflare/cloudflare-docs",
-    branch: "production",
-  },
-  "cursor-plugins": { repo: "cursor/plugins", branch: "main" },
-  executor: { repo: "UsefulSoftwareCo/executor", branch: "v2" },
-  kody: { repo: "kody-hq/kody", branch: "main" },
-  "rat-stack": { repo: "joelhooks/rat-stack", branch: "main" },
   t3code: { repo: "pingdotgg/t3code", command: ["t3", "--version"] },
 };
 
@@ -45,12 +36,7 @@ export type Ref =
       readonly package: PnpmLock.Package;
       readonly bundler: PnpmLock.Package;
     }
-  | {
-      readonly _tag: "Branch";
-      readonly name: string;
-      readonly repo: Repo;
-      readonly branch: string;
-    }
+  | { readonly _tag: "Repo"; readonly repo: Repo }
   | {
       readonly _tag: "Command";
       readonly name: string;
@@ -101,12 +87,34 @@ export interface Context {
   readonly bundles: ReadonlyMap<string, ReadonlyMap<string, string>>;
   /** The nearest `package.json`'s `rigging.refs`, by name. */
   readonly projectRefs: ReadonlyMap<string, ProjectRef>;
+  readonly cachedRepos: readonly Repo[];
 }
 
 export const nameOf = (ref: Ref) =>
-  ref._tag === "NpmGlobal" || ref._tag === "Bundled"
-    ? ref.package.name
-    : ref.name;
+  Match.valueTags(ref, {
+    Lock: ({ name }) => name,
+    NpmGlobal: ({ package: target }) => target.name,
+    Bundled: ({ package: target }) => target.name,
+    Repo: ({ repo }) => repo,
+    Command: ({ name }) => name,
+    Tag: ({ name }) => name,
+  });
+
+const normalize = (name: string) =>
+  name.toLowerCase().replaceAll(/[^a-z0-9]/gu, "");
+
+export const cachedRepo = (context: Context, repo: Repo) =>
+  Option.fromNullishOr(
+    context.cachedRepos.find(
+      (cached) => cached.toLowerCase() === repo.toLowerCase(),
+    ),
+  );
+
+export const namesRepo = (name: string, repo: string) => {
+  const wanted = normalize(name);
+  const [owner = "", short = ""] = repo.split("/");
+  return wanted === normalize(short) || wanted === normalize(owner + short);
+};
 
 const projectRef = (context: Context, name: string): Option.Option<Ref> =>
   Option.map(
@@ -115,18 +123,13 @@ const projectRef = (context: Context, name: string): Option.Option<Ref> =>
   );
 
 const globalRef = (name: string): Option.Option<Ref> =>
-  Option.map(Option.fromNullishOr(GLOBALS[name]), (global) => {
-    const repo = Repo.make(global.repo);
-    return "branch" in global
-      ? { _tag: "Branch", name, repo, branch: global.branch }
-      : {
-          _tag: "Command",
-          name,
-          repo,
-          command: global.command,
-          tag: Option.fromNullishOr(global.tag),
-        };
-  });
+  Option.map(Option.fromNullishOr(GLOBALS[name]), (global) => ({
+    _tag: "Command",
+    name,
+    repo: Repo.make(global.repo),
+    command: global.command,
+    tag: Option.fromNullishOr(global.tag),
+  }));
 
 const found = (
   ref: Ref,
@@ -213,9 +216,22 @@ const exact = (context: Context, name: string): Option.Option<Resolution> => {
   const global = globalRef(name);
   if (Option.isSome(global)) return Option.some(found(global.value));
   const npm = context.npmGlobals.find((installed) => installed.name === name);
-  return npm === undefined
-    ? Option.none()
-    : Option.some(found({ _tag: "NpmGlobal", package: npm }));
+  if (npm !== undefined)
+    return Option.some(found({ _tag: "NpmGlobal", package: npm }));
+  const repos = context.cachedRepos.filter((repo) => namesRepo(name, repo));
+  const [only, ...rest] = repos;
+  if (only === undefined) return Option.none();
+  if (rest.length === 0)
+    return Option.some(found({ _tag: "Repo", repo: only }));
+  return Option.some({
+    _tag: "Ambiguous",
+    name,
+    candidates: repos.map((repo) => ({
+      name: repo,
+      version: "default branch",
+      dependents: [],
+    })),
+  });
 };
 
 const unscoped = (name: string) =>
@@ -256,6 +272,7 @@ const missing = (context: Context, name: string): Resolution => ({
       ...context.projectRefs.keys(),
       ...Object.keys(GLOBALS),
       ...context.npmGlobals.map((installed) => installed.name),
+      ...context.cachedRepos,
       ...[...context.bundles.values()].flatMap((bundled) => [
         ...bundled.keys(),
       ]),
@@ -303,4 +320,5 @@ export const all = (context: Context): readonly Ref[] => [
     _tag: "NpmGlobal",
     package: installed,
   })),
+  ...context.cachedRepos.map((repo): Ref => ({ _tag: "Repo", repo })),
 ];
