@@ -486,3 +486,256 @@ describe("rigging refs with GitHub repositories", () => {
     TIMEOUT,
   );
 });
+
+describe("rigging refs purge and forget", () => {
+  const DAY = 86_400_000;
+  const cacheOf = (...parts: string[]) =>
+    path.join(scratch, "cache", "rigging", "refs", "v1", ...parts);
+  const age = (file: string, days: number) => {
+    const at = new Date(Date.now() - days * DAY);
+    fs.utimesSync(file, at, at);
+  };
+  const usedOf = (repo: string, commit: string) =>
+    cacheOf("index", "used", `${repo}@${commit}`);
+  const cached = (repo: string, commit: string, usedDaysAgo?: number) => {
+    const copy = cacheOf(`${repo}@${commit}`);
+    fs.mkdirSync(copy, { recursive: true });
+    if (usedDaysAgo !== undefined) {
+      const marker = usedOf(repo, commit);
+      fs.mkdirSync(path.dirname(marker), { recursive: true });
+      fs.writeFileSync(marker, "");
+      age(marker, usedDaysAgo);
+    }
+    return copy;
+  };
+  const index = (file: string, value: object) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const pointer = (repo: string, commit: string) => ({
+    version: "HEAD",
+    checkedAt: new Date().toISOString(),
+    current: { repo, commit },
+    previous: { repo, commit: "f".repeat(40) },
+  });
+  const removed = (stdout: string) => stdout.trim().split("\n").toSorted();
+  const remoteOf = (repo: string) => {
+    const remote = path.join(scratch, "remotes", `${repo}.git`);
+    fs.mkdirSync(remote, { recursive: true });
+    git(remote, "init", "-q");
+    return remote;
+  };
+  const commitIn = (remote: string, repo: string) => {
+    git(remote, "commit", "-q", "--allow-empty", "-m", "next");
+    return cached(repo, git(remote, "rev-parse", "HEAD"));
+  };
+  const local = () => ({
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://github.com/",
+  });
+
+  it(
+    "purges copies unused for 30 days and the index entries left without a copy",
+    () => {
+      const project = path.join(scratch, "project");
+      const [old, recent, unmarked] = ["1", "2", "3"].map((c) =>
+        c.repeat(40),
+      ) as [string, string, string];
+      const stale = cached("a/old", old, 31);
+      const kept = cached("a/new", recent, 29);
+      const fresh = cached("a/unmarked", unmarked);
+      const orphans = [
+        index(cacheOf("index", "npm", "old@1.0.0.json"), {
+          repo: "a/old",
+          commit: old,
+        }),
+        index(cacheOf("index", "tag", "a", "old@v1.json"), {
+          repo: "a/old",
+          commit: old,
+        }),
+        index(cacheOf("index", "global", "tool.json"), pointer("a/old", old)),
+      ];
+      const live = index(cacheOf("index", "npm", "new@1.0.0.json"), {
+        repo: "a/new",
+        commit: recent,
+      });
+      index(cacheOf("index", "repo", "a", "old.json"), pointer("a/old", old));
+
+      const first = rigging(project, "purge");
+      expect(first.stderr).toBe("");
+      expect(removed(first.stdout)).toEqual(
+        [stale, ...orphans].map((file) => `removed ${file}`).toSorted(),
+      );
+      expect(fs.existsSync(kept)).toBe(true);
+      expect(fs.existsSync(fresh)).toBe(true);
+      expect(fs.existsSync(live)).toBe(true);
+      expect(rigging(project, "list").stdout).toMatch(
+        /^a\/old\s+default branch\s+cached\s+not downloaded$/mu,
+      );
+
+      age(usedOf("a/unmarked", unmarked), 31);
+      expect(rigging(project, "purge").stdout).toBe(`removed ${fresh}\n`);
+      expect(rigging(project, "purge").stdout).toBe(
+        "nothing to purge: every cached copy was used in the last 30 days\n",
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "purges from path at most once a day, printing only the path",
+    () => {
+      const remote = remoteOf("a/mail");
+      const copy = commitIn(remote, "a/mail");
+      git(remote, "tag", "1.0");
+      declare({ refs: { mail: { repo: "a/mail", tag: "1.0" } } });
+      const project = path.join(scratch, "project");
+      const stale = () => cached("a/old", "1".repeat(40), 31);
+      const resolved = () => {
+        const result = run(project, ["path", "mail"], local());
+        expect(result.stderr).toBe("");
+        expect(result.stdout).toBe(`${copy}\n`);
+      };
+
+      const first = stale();
+      resolved();
+      expect(fs.existsSync(first)).toBe(false);
+
+      const second = stale();
+      resolved();
+      expect(fs.existsSync(second)).toBe(true);
+
+      age(cacheOf("index", "purged"), 1.1);
+      resolved();
+      expect(fs.existsSync(second)).toBe(false);
+      expect(fs.existsSync(copy)).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "keeps every copy a repository has pointed to",
+    () => {
+      const remote = remoteOf("a/tool");
+      const project = path.join(scratch, "project");
+      const env = {
+        ...local(),
+        GITHUB_ROUTES: JSON.stringify({
+          "https://api.github.com/repos/a/tool": {
+            status: 200,
+            body: { full_name: "a/tool" },
+          },
+        }),
+      };
+      const copies = [1, 2, 3].map(() => {
+        const copy = commitIn(remote, "a/tool");
+        const file = cacheOf("index", "repo", "a", "tool.json");
+        if (fs.existsSync(file))
+          fs.writeFileSync(
+            file,
+            JSON.stringify({
+              ...JSON.parse(fs.readFileSync(file, "utf8")),
+              checkedAt: new Date(Date.now() - 2 * DAY).toISOString(),
+            }),
+          );
+        const result = run(project, ["path", "a/tool"], env);
+        expect(result.stderr).toBe("");
+        expect(result.stdout).toBe(`${copy}\n`);
+        return copy;
+      });
+      for (const copy of copies) expect(fs.existsSync(copy)).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "forgets a cached repository by its slug in any case, so its name misses",
+    () => {
+      const project = path.join(scratch, "project");
+      const commit = "1".repeat(40);
+      const copy = cached("a/tool", commit, 0);
+      const file = index(
+        cacheOf("index", "repo", "a", "tool.json"),
+        pointer("a/tool", commit),
+      );
+
+      const forgotten = rigging(project, "forget", "A/Tool");
+      expect(forgotten.stderr).toBe("");
+      expect(removed(forgotten.stdout)).toEqual(
+        [file, copy].map((removed) => `removed ${removed}`).toSorted(),
+      );
+      expect(fs.existsSync(copy)).toBe(false);
+      expect(requested()).toEqual([]);
+
+      const missed = rigging(project, "path", "tool");
+      expect(missed.code).not.toBe(0);
+      expect(missed.stderr).toContain("no ref named tool");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "forgets a lock package's entry and copy, then has nothing cached for it",
+    () => {
+      const project = path.join(scratch, "project");
+      const commit = "1".repeat(40);
+      const copy = cached("Effect-TS/effect", commit, 0);
+      fs.mkdirSync(path.join(copy, "packages", "effect"), { recursive: true });
+      const file = index(cacheOf("index", "npm", "effect@4.2.1.json"), {
+        repo: "Effect-TS/effect",
+        commit,
+        directory: "packages/effect",
+      });
+
+      const forgotten = rigging(project, "forget", "effect");
+      expect(forgotten.stderr).toBe("");
+      expect(removed(forgotten.stdout)).toEqual(
+        [file, copy].map((removed) => `removed ${removed}`).toSorted(),
+      );
+      expect(rigging(project, "list").stdout).toMatch(
+        /^effect\s+4\.2\.1\s+lock\s+not downloaded$/mu,
+      );
+      expect(rigging(project, "forget", "effect").stdout).toBe(
+        "nothing cached for effect\n",
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "fails forget for an ambiguous or missing name without asking GitHub",
+    () => {
+      const project = path.join(scratch, "project");
+      const ambiguous = rigging(project, "forget", "pure-rand");
+      expect(ambiguous.code).not.toBe(0);
+      expect(ambiguous.stderr).toContain("pure-rand 6.1.0 (via effect)");
+      expect(ambiguous.stderr).toContain("pure-rand 7.0.1 (via effect)");
+
+      const missing = rigging(project, "forget", "nope");
+      expect(missing.code).not.toBe(0);
+      expect(missing.stderr).toMatch(/no ref named nope; available: .*effect/u);
+      expect(requested()).toEqual([]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "purges the whole cache with --all",
+    () => {
+      const project = path.join(scratch, "project");
+      cached("a/new", "2".repeat(40), 0);
+      cached("a/unmarked", "3".repeat(40));
+
+      const purged = rigging(project, "purge", "--all");
+      expect(purged.stderr).toBe("");
+      expect(purged.stdout).toBe(`removed ${cacheOf()}\n`);
+      expect(fs.existsSync(cacheOf())).toBe(false);
+      expect(rigging(project, "purge", "--all").stdout).toBe(
+        `nothing to purge: ${cacheOf()} does not exist\n`,
+      );
+    },
+    TIMEOUT,
+  );
+});

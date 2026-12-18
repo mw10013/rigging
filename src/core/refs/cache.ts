@@ -34,6 +34,8 @@ export class SourceNotFoundError extends Schema.TaggedError<SourceNotFoundError>
 const POINTER_TTL = Duration.hours(24);
 const DEFAULT_BRANCH = "HEAD";
 const STAGING_TTL = Duration.hours(24);
+export const COPY_TTL = Duration.days(30);
+const PURGE_INTERVAL = Duration.hours(24);
 
 const Located = Schema.Struct({ repo: Repo, commit: Commit });
 type Located = typeof Located.Type;
@@ -52,11 +54,17 @@ const Pointer = Schema.fromJsonString(
     version: Schema.String,
     checkedAt: Schema.DateTimeUtcFromString,
     current: Located,
-    previous: Schema.OptionFromOptionalKey(Located),
   }),
   { space: 2 },
 );
 type Pointer = typeof Pointer.Type;
+
+const Recorded = Schema.fromJsonString(
+  Schema.Union([Located, Schema.Struct({ current: Located })]),
+);
+
+const copyOf = (recorded: typeof Recorded.Type): Located =>
+  "current" in recorded ? recorded.current : recorded;
 
 const Manifest = Schema.Struct({
   bundledVersions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -107,6 +115,22 @@ const globalIndexOf = (path: Path.Path, cache: string, name: string) =>
 const repoIndexOf = (path: Path.Path, cache: string, repo: Repo) =>
   path.join(cache, "index", "repo", `${repo}.json`);
 
+const usedOf = (path: Path.Path, cache: string, located: Located) =>
+  path.join(cache, "index", "used", `${located.repo}@${located.commit}`);
+
+const purgedOf = (path: Path.Path, cache: string) =>
+  path.join(cache, "index", "purged");
+
+const indexOf = (path: Path.Path, cache: string, ref: Ref) =>
+  Match.valueTags(ref, {
+    Lock: ({ package: target }) => npmIndexOf(path, cache, target),
+    NpmGlobal: ({ package: target }) => npmIndexOf(path, cache, target),
+    Bundled: ({ package: target }) => npmIndexOf(path, cache, target),
+    Repo: ({ repo }) => repoIndexOf(path, cache, repo),
+    Command: ({ name }) => globalIndexOf(path, cache, name),
+    Tag: ({ repo, tag }) => tagIndexOf(path, cache, repo, tag),
+  });
+
 const read = Effect.fnUntraced(function* <A>(
   schema: Schema.Codec<A, string>,
   file: string,
@@ -118,6 +142,26 @@ const read = Effect.fnUntraced(function* <A>(
   ).pipe(Effect.option);
 });
 
+const modifiedAt = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return Option.map(
+    Option.flatMap(
+      yield* fs.stat(file).pipe(Effect.option),
+      (info) => info.mtime,
+    ),
+    DateTime.fromDateUnsafe,
+  );
+});
+
+const touch = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+  if (!(yield* fs.exists(file))) yield* fs.writeFileString(file, "");
+  const now = DateTime.toDateUtc(yield* DateTime.now);
+  yield* fs.utimes(file, now, now);
+});
+
 const staging = Effect.fnUntraced(function* (cache: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -126,14 +170,8 @@ const staging = Effect.fnUntraced(function* (cache: string) {
   const cutoff = DateTime.subtractDuration(yield* DateTime.now, STAGING_TTL);
   for (const entry of yield* fs.readDirectory(directory)) {
     const stale = path.join(directory, entry);
-    const modified = Option.flatMap(
-      yield* fs.stat(stale).pipe(Effect.option),
-      (info) => info.mtime,
-    );
-    if (
-      Option.isSome(modified) &&
-      DateTime.isLessThan(DateTime.fromDateUnsafe(modified.value), cutoff)
-    )
+    const modified = yield* modifiedAt(stale);
+    if (Option.isSome(modified) && DateTime.isLessThan(modified.value, cutoff))
       yield* fs.remove(stale, { recursive: true, force: true });
   }
   return yield* fs.makeTempDirectoryScoped({ directory });
@@ -356,35 +394,6 @@ const tagSource = Effect.fn("Cache.tagSource")(function* (
   return source;
 });
 
-const repoint = Effect.fn("Cache.repoint")(function* (
-  cache: string,
-  file: string,
-  version: string,
-  located: Located,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const before = yield* read(Pointer, file);
-  const same = (other: Located) =>
-    other.repo === located.repo && other.commit === located.commit;
-  const pointer: Pointer = {
-    version,
-    checkedAt: yield* DateTime.now,
-    current: located,
-    previous: Option.flatMap(before, ({ current, previous }) =>
-      same(current) ? previous : Option.some(current),
-    ),
-  };
-  yield* write(cache, Pointer, file, pointer);
-  if (Option.isSome(before) && !same(before.value.current))
-    for (const dropped of Option.toArray(before.value.previous))
-      if (!same(dropped))
-        yield* fs.remove(entryOf(path, cache, dropped), {
-          recursive: true,
-          force: true,
-        });
-});
-
 const fresh = Effect.fnUntraced(function* (
   pointer: Option.Option<Pointer>,
   repo: Repo,
@@ -440,7 +449,12 @@ const pointedSource = Effect.fnUntraced(function* <E, R>(
     ? kept.value
     : { repo, commit: yield* commit };
   yield* ensureEntry(cache, located);
-  if (Option.isNone(kept)) yield* repoint(cache, file, version, located);
+  if (Option.isNone(kept))
+    yield* write(cache, Pointer, file, {
+      version,
+      checkedAt: yield* DateTime.now,
+      current: located,
+    });
   return { ...located, directory: Option.none<string>() };
 });
 
@@ -484,12 +498,123 @@ const pathOf = (path: Path.Path, cache: string, source: Source) =>
     onSome: (directory) => path.join(entryOf(path, cache, source), directory),
   });
 
+const removeCopy = Effect.fnUntraced(function* (
+  cache: string,
+  located: Located,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const entry = entryOf(path, cache, located);
+  const existed = yield* fs.exists(entry);
+  yield* fs.remove(entry, { recursive: true, force: true });
+  yield* fs.remove(usedOf(path, cache, located), { force: true });
+  return existed ? [entry] : [];
+});
+
+const copies = Effect.fnUntraced(function* (cache: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const found: Located[] = [];
+  for (const owner of yield* fs.readDirectoryEntries(cache))
+    if (owner.type === "Directory")
+      for (const entry of yield* fs.readDirectory(
+        path.join(cache, owner.name),
+      )) {
+        const at = entry.lastIndexOf("@");
+        if (at > 0)
+          found.push(
+            ...Option.toArray(
+              Schema.decodeUnknownOption(Located)({
+                repo: `${owner.name}/${entry.slice(0, at)}`,
+                commit: entry.slice(at + 1),
+              }),
+            ),
+          );
+      }
+  return found;
+});
+
+export const purge = Effect.fn("Cache.purge")(function* (cache: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (!(yield* fs.exists(cache))) return [];
+  yield* touch(purgedOf(path, cache));
+  const cutoff = DateTime.subtractDuration(yield* DateTime.now, COPY_TTL);
+  const removed: string[] = [];
+  for (const located of yield* copies(cache)) {
+    const marker = usedOf(path, cache, located);
+    const usedAt = yield* modifiedAt(marker);
+    if (Option.isNone(usedAt)) yield* touch(marker);
+    else if (DateTime.isLessThan(usedAt.value, cutoff))
+      removed.push(...(yield* removeCopy(cache, located)));
+  }
+  for (const kind of ["npm", "tag", "global"]) {
+    const index = path.join(cache, "index", kind);
+    if (!(yield* fs.exists(index))) continue;
+    for (const file of yield* fs.readDirectory(index, { recursive: true })) {
+      if (!file.endsWith(".json")) continue;
+      const indexed = path.join(index, file);
+      const recorded = yield* read(Recorded, indexed);
+      if (
+        Option.isSome(recorded) &&
+        !(yield* fs.exists(entryOf(path, cache, copyOf(recorded.value))))
+      ) {
+        yield* fs.remove(indexed);
+        removed.push(indexed);
+      }
+    }
+  }
+  return removed;
+});
+
+const purgeDaily = Effect.fnUntraced(function* (cache: string) {
+  const path = yield* Path.Path;
+  const purgedAt = yield* modifiedAt(purgedOf(path, cache));
+  if (
+    Option.isNone(purgedAt) ||
+    DateTime.isGreaterThanOrEqualTo(
+      yield* DateTime.now,
+      DateTime.addDuration(purgedAt.value, PURGE_INTERVAL),
+    )
+  )
+    yield* purge(cache);
+});
+
+export const purgeAll = Effect.fn("Cache.purgeAll")(function* (cache: string) {
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* fs.exists(cache))) return [];
+  yield* fs.remove(cache, { recursive: true });
+  return [cache];
+});
+
+export const forget = Effect.fn("Cache.forget")(function* (
+  cache: string,
+  ref: Ref,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = indexOf(path, cache, ref);
+  if (!(yield* fs.exists(file))) return [];
+  const recorded = yield* read(Recorded, file);
+  yield* fs.remove(file);
+  return [
+    file,
+    ...(Option.isSome(recorded)
+      ? yield* removeCopy(cache, copyOf(recorded.value))
+      : []),
+  ];
+});
+
 export const materialize = Effect.fn("Cache.materialize")(function* (
   cache: string,
   ref: Ref,
 ) {
   const path = yield* Path.Path;
-  return pathOf(path, cache, yield* sourceOf(path, cache, ref));
+  const source = yield* sourceOf(path, cache, ref);
+  yield* touch(usedOf(path, cache, source)).pipe(Effect.ignore);
+  yield* ensureEntry(cache, source);
+  yield* purgeDaily(cache).pipe(Effect.ignore);
+  return pathOf(path, cache, source);
 });
 
 export interface Status {
