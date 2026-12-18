@@ -538,6 +538,7 @@ export const purge = Effect.fn("Cache.purge")(function* (cache: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if (!(yield* fs.exists(cache))) return [];
+  yield* touch(purgedOf(path, cache));
   const cutoff = DateTime.subtractDuration(yield* DateTime.now, COPY_TTL);
   const removed: string[] = [];
   for (const located of yield* copies(cache)) {
@@ -563,7 +564,6 @@ export const purge = Effect.fn("Cache.purge")(function* (cache: string) {
       }
     }
   }
-  yield* touch(purgedOf(path, cache));
   return removed;
 });
 
@@ -611,7 +611,8 @@ export const materialize = Effect.fn("Cache.materialize")(function* (
 ) {
   const path = yield* Path.Path;
   const source = yield* sourceOf(path, cache, ref);
-  yield* touch(usedOf(path, cache, source));
+  yield* touch(usedOf(path, cache, source)).pipe(Effect.ignore);
+  yield* ensureEntry(cache, source);
   yield* purgeDaily(cache).pipe(Effect.ignore);
   return pathOf(path, cache, source);
 });
