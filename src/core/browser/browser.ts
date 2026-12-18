@@ -1,9 +1,3 @@
-/**
- * The agent Chrome: Chrome for Testing from Playwright's browser cache, one shared profile, CDP on
- * one port. Headless for agents; windowed only while the operator signs in.
- *
- * @module
- */
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -70,13 +64,11 @@ export class BrowserQuitTimeoutError extends Schema.TaggedError<BrowserQuitTimeo
   }
 }
 
-/** How each platform lays out the Playwright cache, and the flags its Chrome needs. */
 interface Platform {
   readonly cache: string;
   readonly binaries: readonly string[];
   readonly keyFlag: string;
   readonly userAgent: (major: string) => string;
-  /** The windowed launch: on macOS through `open`, so the window comes forward with a Dock icon. */
   readonly windowed: (
     chrome: Chrome,
     flags: readonly string[],
@@ -147,7 +139,6 @@ export interface Chrome {
 
 const BUILD = /^chromium-(?<revision>\d+)$/u;
 
-/** The newest `chromium-<revision>` build in the cache that holds this platform's binary. */
 export const findBinary = Effect.fn("Browser.findBinary")(function* (
   platform: Platform,
 ) {
@@ -290,7 +281,6 @@ const running = Effect.fn("Browser.running")(function* (settings: Settings) {
   return agentProcesses(settings, stdout);
 });
 
-/** The mode comes from the agent Chrome's command line, so a foreign browser on the port has none. */
 export const status = Effect.fn("Browser.status")(function* (
   settings: Settings,
 ) {
@@ -367,7 +357,6 @@ export const start = Effect.fn("Browser.start")(function* (settings: Settings) {
   return yield* status(settings);
 });
 
-/** Closes the browser over CDP, which writes out its cookies, then waits for its process to exit. */
 const quit = Effect.fn("Browser.quit")(function* (settings: Settings) {
   const pids = (yield* running(settings)).map(({ pid }) => pid);
   const found = yield* version(settings);
@@ -402,7 +391,6 @@ const quit = Effect.fn("Browser.quit")(function* (settings: Settings) {
   );
 });
 
-/** Done once the operator quits the browser or closes its last window. */
 const windowClosed = (settings: Settings) =>
   pageCount(settings).pipe(
     Effect.map(

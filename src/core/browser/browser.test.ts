@@ -61,7 +61,6 @@ const freePort = async () => {
   return port;
 };
 
-/** Answers every request as CDP's `/json/version` does; no process of the agent profile runs. */
 const fakeCdp = Effect.acquireRelease(
   Effect.promise(() =>
     listen((_request, response) => {
