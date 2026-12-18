@@ -173,7 +173,7 @@ rigging browser login https://accounts.google.com  # sign in once, then it resta
 
 `start` launches the binary detached, headless, with a user-agent override that hides headless
 mode from Cloudflare, and waits until CDP answers. `login` is for the operator: it closes the agent
-Chrome over CDP, which writes out its cookies, opens it with a window on the same profile and
+Chrome over CDP, opens it with a window on the same profile and
 port, waits until the operator closes that window or quits it, closes it again and runs `start`.
 Changing modes closes every agent's tabs. `login` stops only the process that carries both the
 profile and the port, and refuses when another process answers on 9333. Each command prints one JSON
