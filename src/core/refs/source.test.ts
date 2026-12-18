@@ -58,3 +58,13 @@ describe("commitOfTag", () => {
     expect(Source.commitOfTag(output, ["v9.9.9"])).toEqual(Option.none());
   });
 });
+
+describe("Repo", () => {
+  it("rejects dot segments", () => {
+    for (const slug of ["../..", "a/..", "./r", "a/."])
+      expect(Source.Repo.makeOption(slug), slug).toEqual(Option.none());
+    expect(Source.Repo.makeOption("vercel/next.js")).toEqual(
+      Option.some("vercel/next.js"),
+    );
+  });
+});

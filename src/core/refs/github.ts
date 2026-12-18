@@ -1,3 +1,4 @@
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -7,6 +8,7 @@ import * as Schema from "effect/Schema";
 import { Repo } from "./source.ts";
 
 const API = "https://api.github.com";
+const TIMEOUT = Duration.seconds(10);
 
 export class RepositoryNotFoundError extends Schema.TaggedError<RepositoryNotFoundError>()(
   "RepositoryNotFoundError",
@@ -29,7 +31,7 @@ const get = (url: string) =>
     HttpClientRequest.get(url).pipe(
       HttpClientRequest.accept("application/vnd.github+json"),
     ),
-  );
+  ).pipe(Effect.timeout(TIMEOUT));
 
 export const canonical = Effect.fn("GitHub.canonical")(function* (repo: Repo) {
   const response = yield* get(`${API}/repos/${repo}`);
