@@ -17,6 +17,8 @@ module the package's `exports` does not list is internal.
 rigging server start <name> -- <command...>   # run a dev server in the background
 rigging server status|stop|logs <name>        # logs [--run <id>] [-n N] [-f] [--wait <regex> [--since <iso>] [--timeout <s>]]
 rigging server port                           # port=$(rigging server port)
+rigging browser start|status                  # the shared headless agent Chrome on port 9333
+rigging browser login [url]                   # reopen it with a window for the operator to sign in
 rigging local start <dev|e2e> -- <command...> # Cloudflare: the server on this checkout's stage
 rigging local destroy <dev|e2e>               # Cloudflare: stop the server, destroy the stage
 rigging stage workflow                        # Cloudflare: write the GitHub Actions deploy workflow
@@ -154,6 +156,28 @@ from what is there now, so a rerun finishes a destroy that failed. `--dry-run` s
 printing what it would do. It needs neither `.env.<stage>` nor a checkout of the stage's branch.
 `rigging stage reset staging --confirm staging` destroys the app stack only, keeps the token and
 the secret, then dispatches the workflow on `main` and follows the run.
+
+## `rigging browser`
+
+`rigging browser` runs the agent Chrome every agent shares: Chrome for Testing from Playwright's
+browser cache (the newest `chromium-<revision>` in `~/Library/Caches/ms-playwright` or
+`~/.cache/ms-playwright`), the profile `~/.local/share/agent-chrome-for-testing`, and CDP on
+`http://127.0.0.1:9333`. It needs no Playwright dependency; without a cached Chrome it fails naming
+`vp exec playwright install chromium`. macOS and Linux only.
+
+```sh
+rigging browser start                              # adopt it when 9333 answers, else launch it headless
+rigging browser status                             # answering, browser version, mode; exits 3 unless answering
+rigging browser login https://accounts.google.com  # sign in once, then it restarts headless
+```
+
+`start` launches the binary detached, headless, with a user-agent override that hides headless
+mode from Cloudflare, and waits until CDP answers. `login` is for the operator: it closes the agent
+Chrome over CDP, which writes out its cookies, opens it with a window on the same profile and
+port, waits until the operator closes that window or quits it, closes it again and runs `start`.
+Changing modes closes every agent's tabs. `login` stops only the process that carries both the
+profile and the port, and refuses when another process answers on 9333. Each command prints one JSON
+document on stdout and human lines on stderr, and is safe to rerun.
 
 ## `rigging refs`
 
