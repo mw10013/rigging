@@ -11,6 +11,8 @@
 - `refs-path-repo` resolves a GitHub `<owner>/<repo>` at its default branch, in any case, to one copy; then its name alone resolves.
 - `refs-path-missing` fails with `no ref named <name>`, lists GitHub repositories with that name, and downloads nothing.
 - `refs-project` reads another project with `-p <dir>`.
+- `refs-purge` deletes copies unused for 30 days and the index entries left without a copy; `--all` deletes the cache.
+- `refs-forget` deletes a ref's cache entry and its copy; a forgotten repository's name misses afterward.
 - `refs-package-json` resolves a repository at a tag that the project's `package.json` declares under `rigging.refs`, and lists it with the origin `package.json`.
 
 ## How to get to it (user POV)

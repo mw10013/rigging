@@ -25,6 +25,8 @@ rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stag
 rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
 rigging refs path <name>                      # the source folder of a dependency or tool, at the version in use
 rigging refs list                             # every ref, its version and whether it is cached
+rigging refs purge                            # delete cached copies unused for 30 days
+rigging refs forget <name>                    # delete what the cache holds for a ref
 rigging worktree new|init|cleanup|remove|list # task worktrees of any Git repository
 ```
 
@@ -165,6 +167,9 @@ vp exec rigging refs path platform-node              # @effect/platform-node, by
 vp exec rigging refs path UsefulSoftwareCo/executor  # a GitHub repository at its default branch
 vp exec rigging refs path executor                   # the same repository, once cached
 vp exec rigging refs list                            # every ref: name, version, origin, path or not downloaded
+vp exec rigging refs purge                           # delete copies unused for 30 days
+vp exec rigging refs purge --all                     # delete the whole cache
+vp exec rigging refs forget executor                 # delete a ref's cache entry and its copy
 ```
 
 `path` prints only the path on stdout and downloads the source first if the cache lacks it. It
@@ -212,8 +217,7 @@ The global table holds one ref:
 | -------- | ------------------ | ------------------------- |
 | `t3code` | `pingdotgg/t3code` | the tag of `t3 --version` |
 
-A tool ref follows the version its command prints. When a repository or a tool ref moves to a new
-commit, the cache keeps the new copy and the one before it, and deletes older copies of that ref.
+A tool ref follows the version its command prints.
 
 The cache lives in `$XDG_CACHE_HOME/rigging/refs/v1` (default `~/.cache/rigging/refs/v1`) and
 every project shares it. Each copy is `<owner>/<repo>@<commit>/`, the full tree at that commit.
@@ -222,6 +226,18 @@ Packages released together from one commit share one copy. A copy never changes 
 cache, shows each cached repository with the origin `cached`, and downloads nothing.
 
 `path` needs `git` and `tar`. A tool ref needs its tool on `PATH`.
+
+### Purge and forget
+
+Each `path` records when it last used its copy. At most once a day, `path` deletes every copy no
+`path` has used for 30 days, then the package, tag and tool entries left without a copy, and prints
+nothing about it. A cached repository stays known, and its copy downloads again on next use.
+
+- `purge` runs that now and prints each path it removed. `purge --all` deletes the whole cache.
+- `forget <name>` resolves the name as `path` does, without asking GitHub, deletes its entry and the
+  copy it names, and prints each path removed. The next `path` downloads it again; a forgotten
+  repository's name no longer resolves until `path <owner>/<repo>` fetches it. Packages released
+  together share a copy, so forgetting one removes it for the others too.
 
 ### Project refs
 
