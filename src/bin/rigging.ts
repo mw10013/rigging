@@ -11,6 +11,8 @@ const [group, ...args] = process.argv.slice(2);
 
 if (group === "server")
   runCli((await import("#rigging/core/server/command.ts")).command, args);
+else if (group === "browser")
+  runCli((await import("#rigging/core/browser/command.ts")).command, args);
 else if (group === "stage")
   runCli((await import("#rigging/cloudflare/deployed-stage.ts")).command, args);
 else if (group === "local")
@@ -27,6 +29,7 @@ else {
       "usage: rigging <command> [...]",
       "",
       "  server    start, stop, status and logs of this app's local servers",
+      "  browser   the shared agent Chrome: start headless, login with a window, status",
       "  local     this checkout's dev and e2e stages: start a server, destroy a stage (Cloudflare)",
       "  stage     staging and production deploys from GitHub Actions (Cloudflare)",
       "  logs      a deployed stage's Worker logs (Cloudflare)",
