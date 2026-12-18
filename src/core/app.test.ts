@@ -69,6 +69,25 @@ describe("app", () => {
     ]);
   });
 
+  it("reads an app whose rigging field also declares refs", () => {
+    const directory = path.join(scratch, "with-refs");
+    fs.mkdirSync(path.join(directory, ".git"), { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, "package.json"),
+      JSON.stringify({
+        name: "mail",
+        rigging: {
+          deployPathsIgnore: ["docs/**"],
+          refs: { "mcp-server-mail": { repo: "a/b", tag: "1.0" } },
+        },
+      }),
+    );
+    expect(app(directory)).toMatchObject({
+      name: "mail",
+      deployPathsIgnore: ["docs/**"],
+    });
+  });
+
   describe("s3Credentials", () => {
     const appWith = (rigging: unknown) => {
       const directory = fs.mkdtempSync(path.join(scratch, "credentials-"));

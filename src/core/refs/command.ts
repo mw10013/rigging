@@ -87,7 +87,7 @@ const path = Command.make(
 ).pipe(
   Command.withShortDescription("Print the path of a ref's source"),
   Command.withDescription(
-    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. A tool resolves from the global table or vp's global npm installs.",
+    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. Next a repository at a tag that the project's package.json declares under rigging.refs. A tool resolves from the global table or vp's global npm installs.",
   ),
   Command.withExamples([
     {
@@ -112,6 +112,7 @@ const origin = (ref: Refs.Ref) =>
     Bundled: (bundled) => `bundled in ${bundlerOf(bundled)}`,
     Branch: () => "global",
     Command: () => "global",
+    Tag: () => "package.json",
   });
 
 const list = Command.make(
@@ -142,7 +143,7 @@ const list = Command.make(
 ).pipe(
   Command.withShortDescription("List the project's refs and their cache state"),
   Command.withDescription(
-    "List the workspace package's direct dependencies and every global ref: name, version, origin (lock, global npm, global) and the cached path, or not downloaded. Reads the lock, the installed manifests and the cache; downloads no source.",
+    "List the workspace package's direct dependencies, the refs its package.json declares and every global ref: name, version, origin (lock, package.json, global npm, global) and the cached path, or not downloaded. Reads the lock, the installed manifests and the cache; downloads no source.",
   ),
   Command.withExamples([
     {

@@ -315,7 +315,7 @@ describe("the package as an app installs it", () => {
 
   it("imports an exported module", () => {
     expect(importFrom("@mw10013/rigging/core/app")).toEqual({
-      stdout: "NoAppError,app\n",
+      stdout: "NoAppError,app,appRoot\n",
       stderr: "",
     });
   });

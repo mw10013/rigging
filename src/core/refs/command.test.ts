@@ -78,6 +78,13 @@ const install = (importer: string, declared: string, manifest: object) => {
   );
 };
 
+const declare = (rigging: unknown) => {
+  fs.writeFileSync(
+    path.join(scratch, "project", "package.json"),
+    JSON.stringify({ name: "project", rigging }),
+  );
+};
+
 const rigging = (cwd: string, ...args: string[]) => {
   const result = spawnSync("vpx", [ENTRY, "refs", ...args], {
     cwd,
@@ -183,6 +190,69 @@ describe("rigging refs list", () => {
       expect(result.code).toBe(0);
       expect(result.stdout).toMatch(
         /^vite\s+8\.4\.2\s+bundled in @x\/core@1\.0\.0\s+not downloaded$/mu,
+      );
+    },
+    TIMEOUT,
+  );
+});
+
+describe("rigging refs with package.json refs", () => {
+  it(
+    "lists a declared ref at its tag with package.json as its origin",
+    () => {
+      declare({
+        refs: {
+          "mcp-server-mail": {
+            repo: "Infomaniak/mcp-server-mail",
+            tag: "2.4.0",
+          },
+        },
+      });
+      const result = rigging(path.join(scratch, "project"), "list");
+      expect(result.code).toBe(0);
+      expect(result.stdout).toMatch(
+        /^mcp-server-mail\s+2\.4\.0\s+package\.json\s+not downloaded$/mu,
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "lists the globals where no package.json declares refs",
+    () => {
+      const result = rigging(path.join(scratch, "project"), "list");
+      expect(result.code).toBe(0);
+      expect(result.stdout).toMatch(/^cloudflare-docs\s+production\s+global/mu);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "fails naming package.json when rigging.refs is invalid",
+    () => {
+      declare({ refs: { "mcp-server-mail": { repo: "not a repo", tag: "" } } });
+      const result = rigging(path.join(scratch, "project"), "list");
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain(
+        `${path.join(scratch, "project", "package.json")}: rigging.refs is invalid`,
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "fails naming package.json and the lock when a ref has a locked package's name",
+    () => {
+      declare({ refs: { "pure-rand": { repo: "a/b", tag: "1.0" } } });
+      const result = rigging(
+        path.join(scratch, "project"),
+        "path",
+        "pure-rand",
+      );
+      expect(result.code).not.toBe(0);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(
+        `${path.join(scratch, "project", "package.json")}: rigging.refs.pure-rand has the name of a package in ${path.join(scratch, "project", "pnpm-lock.yaml")}`,
       );
     },
     TIMEOUT,

@@ -455,6 +455,15 @@ const sourceOf = (cache: string, ref: Ref) =>
           ),
         ),
       ),
+    Tag: ({ name, repo, tag }) =>
+      globalSource(
+        cache,
+        name,
+        tag,
+        repo,
+        Option.none(),
+        tagCommit(repo, [tag]),
+      ),
   });
 
 const pathOf = (path: Path.Path, cache: string, source: Source) =>
@@ -552,4 +561,9 @@ export const status = (cache: string, ref: Ref) =>
           }),
         ),
       ),
+    Tag: ({ name, repo, tag }) =>
+      Effect.map(pointed(cache, name, repo, tag), (found) => ({
+        version: tag,
+        path: found,
+      })),
   });
