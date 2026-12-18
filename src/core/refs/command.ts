@@ -3,6 +3,7 @@ import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as Console from "effect/Console";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Match from "effect/Match";
@@ -33,6 +34,24 @@ const project = Flag.Directory("project", { mustExist: true }).pipe(
 
 const via = (dependents: readonly string[]) =>
   dependents.length === 0 ? "" : ` (via ${dependents.join(", ")})`;
+
+const ambiguous = (name: string, candidates: readonly Refs.Candidate[]) =>
+  fail(
+    [
+      `${name} is ambiguous here:`,
+      ...candidates.map(
+        (candidate) =>
+          `  ${candidate.name} ${candidate.version}${via(candidate.dependents)}`,
+      ),
+    ].join("\n"),
+  );
+
+const report = (removed: readonly string[], none: string) =>
+  removed.length === 0
+    ? Console.log(none)
+    : Effect.forEach(removed, (file) => Console.log(`removed ${file}`), {
+        discard: true,
+      });
 
 const alsoInLock = (others: readonly PnpmLock.Install[]) =>
   others.length === 0
@@ -124,16 +143,7 @@ const path = Command.make(
     }
     yield* Match.valueTags(Refs.resolve(context, name), {
       Found: ({ ref, others }) => show(ref, others),
-      Ambiguous: ({ candidates }) =>
-        fail(
-          [
-            `${name} is ambiguous here:`,
-            ...candidates.map(
-              (candidate) =>
-                `  ${candidate.name} ${candidate.version}${via(candidate.dependents)}`,
-            ),
-          ].join("\n"),
-        ),
+      Ambiguous: ({ candidates }) => ambiguous(name, candidates),
       Missing: ({ available }) => missing(name, available),
     });
   }, Effect.provide(FetchHttpClient.layer)),
@@ -207,11 +217,97 @@ const list = Command.make(
   ]),
 );
 
+const COPY_TTL_TEXT = `${String(Duration.toDays(Cache.COPY_TTL))} days`;
+
+const purge = Command.make(
+  "purge",
+  {
+    all: Flag.Boolean("all").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Delete the whole cache, every copy and index"),
+    ),
+  },
+  Effect.fn("Refs.purge")(function* ({ all }) {
+    const cache = yield* Cache.root;
+    if (all)
+      return yield* report(
+        yield* Cache.purgeAll(cache).pipe(userError),
+        `nothing to purge: ${cache} does not exist`,
+      );
+    yield* report(
+      yield* Cache.purge(cache).pipe(userError),
+      `nothing to purge: every cached copy was used in the last ${COPY_TTL_TEXT}`,
+    );
+  }),
+).pipe(
+  Command.withShortDescription(
+    `Delete cached copies unused for ${COPY_TTL_TEXT}`,
+  ),
+  Command.withDescription(
+    `Delete every cached copy that no \`path\` has used for ${COPY_TTL_TEXT}, then the package, tag and tool entries whose copies are gone, and print each path removed. A cached repository stays known and downloads again on its next \`path\`. \`path\` runs this purge itself at most once a day. --all deletes the whole cache.`,
+  ),
+  Command.withExamples([
+    {
+      command: "vp exec rigging refs purge",
+      description: `Delete copies unused for ${COPY_TTL_TEXT}`,
+    },
+    {
+      command: "vp exec rigging refs purge --all",
+      description: "Delete the whole cache",
+    },
+  ]),
+);
+
+const forget = Command.make(
+  "forget",
+  {
+    name: Argument.String("name").pipe(
+      Argument.withDescription(
+        "A name `path` takes: a package, a global tool, a project ref, a cached repository or its <owner>/<repo>",
+      ),
+    ),
+    project,
+  },
+  Effect.fn("Refs.forget")(function* ({ name, project }) {
+    const context = yield* Context.load(project).pipe(userError);
+    const slug = Repo.makeOption(name);
+    const ref: Refs.Ref = Option.isSome(slug)
+      ? {
+          _tag: "Repo",
+          repo: Option.getOrElse(
+            Refs.cachedRepo(context, slug.value),
+            () => slug.value,
+          ),
+        }
+      : yield* Match.valueTags(Refs.resolve(context, name), {
+          Found: ({ ref }) => Effect.succeed(ref),
+          Ambiguous: ({ candidates }) => ambiguous(name, candidates),
+          Missing: ({ available }) =>
+            fail(`no ref named ${name}; available: ${available.join(", ")}`),
+        });
+    yield* report(
+      yield* Cache.forget(yield* Cache.root, ref).pipe(userError),
+      `nothing cached for ${name}`,
+    );
+  }, Effect.provide(FetchHttpClient.layer)),
+).pipe(
+  Command.withShortDescription("Delete what the cache holds for a ref"),
+  Command.withDescription(
+    "Resolve the name as `path` does, without asking GitHub, then delete its cache entry and the copy it names, and print each path removed. The next `path` resolves and downloads it again. A forgotten repository's name no longer resolves until `path <owner>/<repo>` fetches it again. Packages released together share one copy, so forgetting one removes the others' copy too.",
+  ),
+  Command.withExamples([
+    {
+      command: "vp exec rigging refs forget executor",
+      description: "Forget a cached repository and delete its copy",
+    },
+  ]),
+);
+
 export const command = Command.make("refs").pipe(
   Command.withDescription(
     "Source code of the project's dependencies and shared tools, at the exact versions in use, kept in $XDG_CACHE_HOME/rigging/refs/v1 (default ~/.cache/rigging/refs/v1).",
   ),
-  Command.withSubcommands([path, list]),
+  Command.withSubcommands([path, list, purge, forget]),
   Command.withExamples([
     {
       command: "vp exec rigging refs path effect",
