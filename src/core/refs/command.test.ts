@@ -585,6 +585,44 @@ describe("rigging refs purge and forget", () => {
   );
 
   it(
+    "purges markers whose copy is gone and folders left empty",
+    () => {
+      const project = path.join(scratch, "project");
+      const [gone, last] = ["4", "5"].map((c) => c.repeat(40)) as [
+        string,
+        string,
+      ];
+      fs.rmSync(cached("b/gone", gone, 1), { recursive: true });
+      cached("c/last", last, 31);
+      index(cacheOf("index", "tag", "c", "last@v1.json"), {
+        repo: "c/last",
+        commit: last,
+      });
+
+      const result = rigging(project, "purge");
+      expect(result.stderr).toBe("");
+      expect(removed(result.stdout)).toEqual(
+        [
+          cacheOf(`c/last@${last}`),
+          cacheOf("index", "tag", "c", "last@v1.json"),
+          usedOf("b/gone", gone),
+        ]
+          .map((file) => `removed ${file}`)
+          .toSorted(),
+      );
+      for (const folder of [
+        cacheOf("b"),
+        cacheOf("c"),
+        cacheOf("index", "used", "b"),
+        cacheOf("index", "used", "c"),
+        cacheOf("index", "tag", "c"),
+      ])
+        expect(fs.existsSync(folder), folder).toBe(false);
+    },
+    TIMEOUT,
+  );
+
+  it(
     "purges from path at most once a day, printing only the path",
     () => {
       const remote = remoteOf("a/mail");
