@@ -98,21 +98,30 @@ const decodeManifest = Schema.decodeUnknownSync(
  * @throws a `SchemaError` when `package.json` holds an invalid `rigging` field
  */
 export const app = (directory: string = process.cwd()): App => {
+  const root = appRoot(directory);
+  if (root === undefined) throw new NoAppError({ directory });
+  const { name, rigging } = decodeManifest(
+    readFileSync(path.join(root, "package.json"), "utf8"),
+  );
+  return {
+    root,
+    name,
+    deployPathsIgnore: rigging?.deployPathsIgnore ?? [],
+    s3Credentials: rigging?.s3Credentials ?? {},
+  };
+};
+
+/**
+ * The directory of the nearest `package.json` at or above `directory`, never above the
+ * repository's top level, or `undefined` outside any app. {@link app} reads the manifest found there.
+ */
+export const appRoot = (directory: string): string | undefined => {
   let candidate = path.resolve(directory);
   for (;;) {
-    const manifest = path.join(candidate, "package.json");
-    if (existsSync(manifest)) {
-      const { name, rigging } = decodeManifest(readFileSync(manifest, "utf8"));
-      return {
-        root: candidate,
-        name,
-        deployPathsIgnore: rigging?.deployPathsIgnore ?? [],
-        s3Credentials: rigging?.s3Credentials ?? {},
-      };
-    }
+    if (existsSync(path.join(candidate, "package.json"))) return candidate;
     const parent = path.dirname(candidate);
     if (existsSync(path.join(candidate, ".git")) || parent === candidate)
-      throw new NoAppError({ directory });
+      return undefined;
     candidate = parent;
   }
 };
