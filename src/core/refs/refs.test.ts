@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 
 import * as Refs from "./refs.ts";
+import { Repo } from "./source.ts";
 
 const context: Refs.Context = {
   project: Option.some({
@@ -29,7 +30,15 @@ const context: Refs.Context = {
     { name: "@scope-b/tool", version: "2.0.0" },
   ],
   bundles: new Map(),
+  projectRefs: new Map(),
 };
+
+const MAIL = Repo.make("Infomaniak/mcp-server-mail");
+
+const declaring = (projectRefs: Refs.Context["projectRefs"]): Refs.Context => ({
+  ...context,
+  projectRefs,
+});
 
 const core = { name: "@voidzero-dev/vite-plus-core", version: "8.4.2000" };
 
@@ -54,6 +63,7 @@ const bundling = (
   }),
   npmGlobals: [],
   bundles,
+  projectRefs: new Map(),
 });
 
 const CORE_BUNDLES = new Map([
@@ -140,6 +150,42 @@ describe("resolve", () => {
     });
   });
 
+  it("resolves a ref the project's package.json declares to its repository at the tag", () => {
+    expect(
+      Refs.resolve(
+        declaring(new Map([["mcp-server-mail", { repo: MAIL, tag: "2.4.0" }]])),
+        "mcp-server-mail",
+      ),
+    ).toEqual({
+      _tag: "Found",
+      ref: { _tag: "Tag", name: "mcp-server-mail", repo: MAIL, tag: "2.4.0" },
+      others: [],
+    });
+  });
+
+  it("prefers the project's ref over a global of the same name", () => {
+    const docs = Repo.make("me/docs-fork");
+    expect(
+      Refs.resolve(
+        declaring(new Map([["cloudflare-docs", { repo: docs, tag: "v1" }]])),
+        "cloudflare-docs",
+      ),
+    ).toMatchObject({
+      _tag: "Found",
+      ref: { _tag: "Tag", repo: docs, tag: "v1" },
+    });
+  });
+
+  it("names the project's refs among the available ones", () => {
+    const resolution = Refs.resolve(
+      declaring(new Map([["mcp-server-mail", { repo: MAIL, tag: "2.4.0" }]])),
+      "nope",
+    );
+    expect(resolution._tag === "Missing" && resolution.available).toContain(
+      "mcp-server-mail",
+    );
+  });
+
   it("resolves an alias to the version its real package bundles under that name", () => {
     expect(Refs.resolve(bundling(CORE_BUNDLES), "vite")).toEqual({
       _tag: "Found",
@@ -218,6 +264,25 @@ describe("resolve", () => {
 });
 
 describe("all", () => {
+  it("lists the project's refs in place of the globals they override", () => {
+    const docs = Repo.make("me/docs-fork");
+    const names = Refs.all(
+      declaring(
+        new Map([
+          ["mcp-server-mail", { repo: MAIL, tag: "2.4.0" }],
+          ["cloudflare-docs", { repo: docs, tag: "v1" }],
+        ]),
+      ),
+    );
+    expect(names.filter((ref) => ref._tag === "Tag")).toEqual([
+      { _tag: "Tag", name: "cloudflare-docs", repo: docs, tag: "v1" },
+      { _tag: "Tag", name: "mcp-server-mail", repo: MAIL, tag: "2.4.0" },
+    ]);
+    expect(
+      names.filter((ref) => Refs.nameOf(ref) === "cloudflare-docs"),
+    ).toHaveLength(1);
+  });
+
   it("lists an alias at the version its real package bundles", () => {
     expect(
       Refs.all(bundling(CORE_BUNDLES)).filter(

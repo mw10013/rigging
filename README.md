@@ -184,8 +184,10 @@ resolves a name in this order:
 3. A transitive package in the lock. It must have one version in the lock. With several, `path` lists each version and what
    depends on it, and fails. When other versions exist beside the chosen one, `path` names them
    on stderr: `also in lock: 3.19.0 (via @effect/vitest)`.
-4. A global ref: a row in rigging's table, or a package installed with `vp install -g`.
-5. A scoped package whose name after the slash equals the input. With more than one, `path` lists
+4. A ref the project's `package.json` declares under `rigging.refs` (see
+   [Project refs](#project-refs)).
+5. A global ref: a row in rigging's table, or a package installed with `vp install -g`.
+6. A scoped package whose name after the slash equals the input. With more than one, `path` lists
    them and fails.
 
 Otherwise `path` fails with `no ref named <name>` and lists the available names.
@@ -196,14 +198,14 @@ repository and the package's folder in it. The commit is the first tag that exis
 
 The global table holds these refs:
 
-| Name              | Repository                   | Version                        |
-| ----------------- | ---------------------------- | ------------------------------ |
-| `cloudflare-docs` | `cloudflare/cloudflare-docs` | branch `production`            |
-| `cursor-plugins`  | `cursor/plugins`             | branch `main`                  |
-| `executor`        | `UsefulSoftwareCo/executor`  | branch `v2`                    |
-| `kody`            | `kody-hq/kody`               | branch `main`                  |
-| `rat-stack`       | `joelhooks/rat-stack`        | branch `main`                  |
-| `t3code`          | `pingdotgg/t3code`           | the tag of `t3 --version`      |
+| Name              | Repository                   | Version                   |
+| ----------------- | ---------------------------- | ------------------------- |
+| `cloudflare-docs` | `cloudflare/cloudflare-docs` | branch `production`       |
+| `cursor-plugins`  | `cursor/plugins`             | branch `main`             |
+| `executor`        | `UsefulSoftwareCo/executor`  | branch `v2`               |
+| `kody`            | `kody-hq/kody`               | branch `main`             |
+| `rat-stack`       | `joelhooks/rat-stack`        | branch `main`             |
+| `t3code`          | `pingdotgg/t3code`           | the tag of `t3 --version` |
 
 A branch ref is checked against GitHub at most once a day. A tool ref follows the version its
 command prints. When either moves to a new commit, the cache keeps the new copy and the one
@@ -216,6 +218,35 @@ Packages released together from one commit share one copy. A copy never changes 
 cache and downloads nothing.
 
 `path` needs `git` and `tar`. A tool ref needs its tool on `PATH`.
+
+### Project refs
+
+A project names a repository it needs at a fixed tag in its `package.json`, the nearest one at or
+above the folder, inside the Git checkout:
+
+```json
+{
+  "rigging": {
+    "refs": {
+      "mcp-server-mail": {
+        "repo": "Infomaniak/mcp-server-mail",
+        "tag": "2.4.0"
+      }
+    }
+  }
+}
+```
+
+`repo` is a GitHub `<owner>/<repo>` and `tag` is a tag in it, used as written. `path` checks the
+tag against GitHub once and keeps the commit, since a tag does not move. `list` shows the ref
+with the origin `package.json`.
+
+- A project ref with the name of a global ref replaces it in this project.
+- A project ref with the name of a package in the project's lock, or one a direct dependency
+  bundles, makes every `refs` command fail and name both files, since the lock would win. Rename
+  the ref.
+- An invalid `rigging.refs` makes every `refs` command fail and name the file. A folder with no
+  `package.json` has no project refs.
 
 ## `rigging worktree`
 

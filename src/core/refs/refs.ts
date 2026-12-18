@@ -57,7 +57,19 @@ export type Ref =
       readonly repo: Repo;
       readonly command: readonly [string, ...string[]];
       readonly tag: Option.Option<string>;
+    }
+  | {
+      readonly _tag: "Tag";
+      readonly name: string;
+      readonly repo: Repo;
+      readonly tag: string;
     };
+
+/** A repository at a fixed tag, from the project's `package.json` `rigging.refs`. */
+export interface ProjectRef {
+  readonly repo: Repo;
+  readonly tag: string;
+}
 
 export interface Candidate {
   readonly name: string;
@@ -87,12 +99,20 @@ export interface Context {
   readonly npmGlobals: readonly PnpmLock.Package[];
   /** Each direct dependency's `bundledVersions`, by the name the importer declares. */
   readonly bundles: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** The nearest `package.json`'s `rigging.refs`, by name. */
+  readonly projectRefs: ReadonlyMap<string, ProjectRef>;
 }
 
 export const nameOf = (ref: Ref) =>
   ref._tag === "NpmGlobal" || ref._tag === "Bundled"
     ? ref.package.name
     : ref.name;
+
+const projectRef = (context: Context, name: string): Option.Option<Ref> =>
+  Option.map(
+    Option.fromNullishOr(context.projectRefs.get(name)),
+    ({ repo, tag }) => ({ _tag: "Tag", name, repo, tag }),
+  );
 
 const globalRef = (name: string): Option.Option<Ref> =>
   Option.map(Option.fromNullishOr(GLOBALS[name]), (global) => {
@@ -188,6 +208,8 @@ const exact = (context: Context, name: string): Option.Option<Resolution> => {
         candidates: choice.installs.map((install) => ({ name, ...install })),
       });
   }
+  const declared = projectRef(context, name);
+  if (Option.isSome(declared)) return Option.some(found(declared.value));
   const global = globalRef(name);
   if (Option.isSome(global)) return Option.some(found(global.value));
   const npm = context.npmGlobals.find((installed) => installed.name === name);
@@ -231,6 +253,7 @@ const missing = (context: Context, name: string): Resolution => ({
   available: [
     ...new Set([
       ...directNames(context),
+      ...context.projectRefs.keys(),
       ...Object.keys(GLOBALS),
       ...context.npmGlobals.map((installed) => installed.name),
       ...[...context.bundles.values()].flatMap((bundled) => [
@@ -270,7 +293,12 @@ export const all = (context: Context): readonly Ref[] => [
         .toSorted(([a], [b]) => a.localeCompare(b))
         .map(([name, target]) => directRef(context, name, target)),
   }),
-  ...Object.keys(GLOBALS).flatMap((name) => Option.toArray(globalRef(name))),
+  ...[...context.projectRefs.keys()]
+    .toSorted()
+    .flatMap((name) => Option.toArray(projectRef(context, name))),
+  ...Object.keys(GLOBALS)
+    .filter((name) => !context.projectRefs.has(name))
+    .flatMap((name) => Option.toArray(globalRef(name))),
   ...context.npmGlobals.map((installed): Ref => ({
     _tag: "NpmGlobal",
     package: installed,

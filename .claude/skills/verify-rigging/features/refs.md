@@ -11,6 +11,7 @@
 - `refs-path-global` resolves a row of the global table (`cloudflare-docs`).
 - `refs-path-missing` fails with `no ref named <name>` and lists the names.
 - `refs-project` reads another project with `-p <dir>`.
+- `refs-package-json` resolves a repository at a tag that the project's `package.json` declares under `rigging.refs`, and lists it with the origin `package.json`.
 
 ## How to get to it (user POV)
 
