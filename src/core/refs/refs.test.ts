@@ -132,7 +132,6 @@ describe("resolve", () => {
         "cursor-plugins",
         "effect",
         "executor",
-        "hledger",
         "kody",
         "rat-stack",
         "t3code",

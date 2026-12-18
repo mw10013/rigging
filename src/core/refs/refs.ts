@@ -21,7 +21,6 @@ export const GLOBALS: Readonly<Record<string, Global>> = {
   kody: { repo: "kody-hq/kody", branch: "main" },
   "rat-stack": { repo: "joelhooks/rat-stack", branch: "main" },
   t3code: { repo: "pingdotgg/t3code", command: ["t3", "--version"] },
-  hledger: { repo: "simonmichael/hledger", command: ["hledger", "--version"] },
 };
 
 export interface Override {

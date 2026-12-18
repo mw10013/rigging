@@ -204,7 +204,6 @@ The global table holds these refs:
 | `kody`            | `kody-hq/kody`               | branch `main`                  |
 | `rat-stack`       | `joelhooks/rat-stack`        | branch `main`                  |
 | `t3code`          | `pingdotgg/t3code`           | the tag of `t3 --version`      |
-| `hledger`         | `simonmichael/hledger`       | the tag of `hledger --version` |
 
 A branch ref is checked against GitHub at most once a day. A tool ref follows the version its
 command prints. When either moves to a new commit, the cache keeps the new copy and the one

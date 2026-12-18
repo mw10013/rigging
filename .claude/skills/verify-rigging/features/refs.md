@@ -35,5 +35,5 @@ Preconditions:
 
 - Outside `step`, without `XDG_CACHE_HOME`, `path` writes to `~/.cache/rigging/refs/v1`, which every project on the machine shares. A cached copy also hides a broken download.
 - `path` on the Effect monorepo downloads the whole repository at that tag. Expect a large download on a cold cache.
-- `path` needs `git` and `tar`. A tool ref (`t3code`, `hledger`) needs its tool on `PATH` and fails without it.
+- `path` needs `git` and `tar`. A tool ref (`t3code`) needs its tool on `PATH` and fails without it.
 - A branch ref (`cloudflare-docs`) checks GitHub at most once a day, so a second `path` the same day proves nothing about the network path.
