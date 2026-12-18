@@ -228,6 +228,7 @@ export const load = Effect.fn("Context.load")(function* (directory: string) {
       onNone: () => new Map<string, Refs.ProjectRef>(),
       onSome: ({ refs }) => refs,
     }),
+    cachedRepos: yield* Cache.repos(yield* Cache.root),
   };
   return context;
 });

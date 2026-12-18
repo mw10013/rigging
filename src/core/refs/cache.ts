@@ -32,6 +32,7 @@ export class SourceNotFoundError extends Schema.TaggedError<SourceNotFoundError>
 ) {}
 
 const POINTER_TTL = Duration.hours(24);
+const DEFAULT_BRANCH = "HEAD";
 const STAGING_TTL = Duration.hours(24);
 
 const Located = Schema.Struct({ repo: Repo, commit: Commit });
@@ -100,8 +101,11 @@ const npmIndexOf = (path: Path.Path, cache: string, target: PnpmLock.Package) =>
 const tagIndexOf = (path: Path.Path, cache: string, repo: Repo, tag: string) =>
   path.join(cache, "index", "tag", `${repo}@${encodeURIComponent(tag)}.json`);
 
-const pointerOf = (path: Path.Path, cache: string, name: string) =>
+const globalIndexOf = (path: Path.Path, cache: string, name: string) =>
   path.join(cache, "index", "global", `${name}.json`);
+
+const repoIndexOf = (path: Path.Path, cache: string, repo: Repo) =>
+  path.join(cache, "index", "repo", `${repo}.json`);
 
 const read = Effect.fnUntraced(function* <A>(
   schema: Schema.Codec<A, string>,
@@ -220,14 +224,10 @@ const tagCommit = Effect.fn("Cache.tagCommit")(function* (
   });
 });
 
-const branchCommit = Effect.fn("Cache.branchCommit")(function* (
-  repo: Repo,
-  branch: string,
-) {
-  const head = `refs/heads/${branch}`;
-  const line = (yield* lsRemote(repo, [head]))
+const headCommit = Effect.fn("Cache.headCommit")(function* (repo: Repo) {
+  const line = (yield* lsRemote(repo, ["HEAD"]))
     .split("\n")
-    .find((entry) => entry.endsWith(`\t${head}`));
+    .find((entry) => entry.endsWith("\tHEAD"));
   return yield* Option.match(
     Option.flatMap(Option.fromNullishOr(line?.split("\t")[0]), (commit) =>
       Commit.makeOption(commit),
@@ -236,7 +236,7 @@ const branchCommit = Effect.fn("Cache.branchCommit")(function* (
       onNone: () =>
         Effect.fail(
           new SourceNotFoundError({
-            message: `${repo} has no branch ${branch}`,
+            message: `${repo} has no default branch`,
           }),
         ),
       onSome: Effect.succeed,
@@ -358,13 +358,12 @@ const tagSource = Effect.fn("Cache.tagSource")(function* (
 
 const repoint = Effect.fn("Cache.repoint")(function* (
   cache: string,
-  name: string,
+  file: string,
   version: string,
   located: Located,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = pointerOf(path, cache, name);
   const before = yield* read(Pointer, file);
   const same = (other: Located) =>
     other.repo === located.repo && other.commit === located.commit;
@@ -427,44 +426,43 @@ const toolVersion = Effect.fn("Cache.toolVersion")(function* (
   });
 });
 
-const globalSource = Effect.fnUntraced(function* <E, R>(
+const pointedSource = Effect.fnUntraced(function* <E, R>(
   cache: string,
-  name: string,
+  file: string,
   version: string,
   repo: Repo,
   ttl: Option.Option<Duration.Duration>,
   commit: Effect.Effect<Commit, E, R>,
 ) {
-  const path = yield* Path.Path;
-  const pointer = yield* read(Pointer, pointerOf(path, cache, name));
+  const pointer = yield* read(Pointer, file);
   const kept = yield* fresh(pointer, repo, version, ttl);
   const located = Option.isSome(kept)
     ? kept.value
     : { repo, commit: yield* commit };
   yield* ensureEntry(cache, located);
-  if (Option.isNone(kept)) yield* repoint(cache, name, version, located);
+  if (Option.isNone(kept)) yield* repoint(cache, file, version, located);
   return { ...located, directory: Option.none<string>() };
 });
 
-const sourceOf = (cache: string, ref: Ref) =>
+const sourceOf = (path: Path.Path, cache: string, ref: Ref) =>
   Match.valueTags(ref, {
     Lock: ({ package: target }) => npmSource(cache, target),
     NpmGlobal: ({ package: target }) => npmSource(cache, target),
     Bundled: ({ package: target }) => npmSource(cache, target),
-    Branch: ({ name, repo, branch }) =>
-      globalSource(
+    Repo: ({ repo }) =>
+      pointedSource(
         cache,
-        name,
-        branch,
+        repoIndexOf(path, cache, repo),
+        DEFAULT_BRANCH,
         repo,
         Option.some(POINTER_TTL),
-        branchCommit(repo, branch),
+        headCommit(repo),
       ),
     Command: (command) =>
       Effect.flatMap(toolVersion(command), (version) =>
-        globalSource(
+        pointedSource(
           cache,
-          command.name,
+          globalIndexOf(path, cache, command.name),
           version,
           command.repo,
           Option.none(),
@@ -491,7 +489,7 @@ export const materialize = Effect.fn("Cache.materialize")(function* (
   ref: Ref,
 ) {
   const path = yield* Path.Path;
-  return pathOf(path, cache, yield* sourceOf(cache, ref));
+  return pathOf(path, cache, yield* sourceOf(path, cache, ref));
 });
 
 export interface Status {
@@ -512,12 +510,11 @@ const cachedPath = Effect.fnUntraced(function* (
 
 const pointed = Effect.fnUntraced(function* (
   cache: string,
-  name: string,
+  file: string,
   repo: Repo,
   version: string,
 ) {
-  const path = yield* Path.Path;
-  const pointer = yield* read(Pointer, pointerOf(path, cache, name));
+  const pointer = yield* read(Pointer, file);
   return yield* cachedPath(
     cache,
     Option.map(
@@ -542,8 +539,9 @@ const indexedStatus = Effect.fnUntraced(function* (
 const npmStatus = (cache: string, target: PnpmLock.Package, version: string) =>
   indexedStatus(cache, (path) => npmIndexOf(path, cache, target), version);
 
-export const status = (cache: string, ref: Ref) =>
-  Match.valueTags(ref, {
+export const status = Effect.fnUntraced(function* (cache: string, ref: Ref) {
+  const path = yield* Path.Path;
+  return yield* Match.valueTags(ref, {
     Lock: ({ name, package: target }) =>
       npmStatus(
         cache,
@@ -555,16 +553,21 @@ export const status = (cache: string, ref: Ref) =>
     NpmGlobal: ({ package: target }) =>
       npmStatus(cache, target, target.version),
     Bundled: ({ package: target }) => npmStatus(cache, target, target.version),
-    Branch: ({ name, repo, branch }) =>
-      Effect.map(pointed(cache, name, repo, branch), (found) => ({
-        version: branch,
-        path: found,
-      })),
+    Repo: ({ repo }) =>
+      Effect.map(
+        pointed(cache, repoIndexOf(path, cache, repo), repo, DEFAULT_BRANCH),
+        (found) => ({ version: "default branch", path: found }),
+      ),
     Command: (command) =>
       toolVersion(command).pipe(
         Effect.flatMap((version) =>
           Effect.map(
-            pointed(cache, command.name, command.repo, version),
+            pointed(
+              cache,
+              globalIndexOf(path, cache, command.name),
+              command.repo,
+              version,
+            ),
             (found) => ({ version, path: found }),
           ),
         ),
@@ -578,3 +581,20 @@ export const status = (cache: string, ref: Ref) =>
     Tag: ({ repo, tag }) =>
       indexedStatus(cache, (path) => tagIndexOf(path, cache, repo, tag), tag),
   });
+});
+
+export const repos = Effect.fn("Cache.repos")(function* (cache: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const index = path.join(cache, "index", "repo");
+  if (!(yield* fs.exists(index))) return [];
+  const pointers = yield* Effect.forEach(
+    (yield* fs.readDirectory(index, { recursive: true })).filter((file) =>
+      file.endsWith(".json"),
+    ),
+    (file) => read(Pointer, path.join(index, file)),
+  );
+  return pointers.flatMap((pointer) =>
+    Option.toArray(Option.map(pointer, ({ current }) => current.repo)),
+  );
+});

@@ -31,6 +31,7 @@ const context: Refs.Context = {
   ],
   bundles: new Map(),
   projectRefs: new Map(),
+  cachedRepos: [],
 };
 
 const MAIL = Repo.make("Infomaniak/mcp-server-mail");
@@ -64,6 +65,7 @@ const bundling = (
   npmGlobals: [],
   bundles,
   projectRefs: new Map(),
+  cachedRepos: [],
 });
 
 const CORE_BUNDLES = new Map([
@@ -89,10 +91,6 @@ describe("resolve", () => {
   });
 
   it("finds a global from the table and from vp's npm installs", () => {
-    expect(Refs.resolve(context, "cloudflare-docs")).toMatchObject({
-      _tag: "Found",
-      ref: { _tag: "Branch", repo: "cloudflare/cloudflare-docs" },
-    });
     expect(Refs.resolve(context, "t3code")).toMatchObject({
       _tag: "Found",
       ref: { _tag: "Command", command: ["t3", "--version"] },
@@ -135,18 +133,7 @@ describe("resolve", () => {
     expect(Refs.resolve(context, "nope")).toEqual({
       _tag: "Missing",
       name: "nope",
-      available: [
-        "@scope-b/tool",
-        "cf",
-        "cloudflare-docs",
-        "cursor-plugins",
-        "effect",
-        "executor",
-        "kody",
-        "rat-stack",
-        "t3code",
-        "vitest",
-      ],
+      available: ["@scope-b/tool", "cf", "effect", "t3code", "vitest"],
     });
   });
 
@@ -164,15 +151,15 @@ describe("resolve", () => {
   });
 
   it("prefers the project's ref over a global of the same name", () => {
-    const docs = Repo.make("me/docs-fork");
+    const fork = Repo.make("me/t3code-fork");
     expect(
       Refs.resolve(
-        declaring(new Map([["cloudflare-docs", { repo: docs, tag: "v1" }]])),
-        "cloudflare-docs",
+        declaring(new Map([["t3code", { repo: fork, tag: "v1" }]])),
+        "t3code",
       ),
     ).toMatchObject({
       _tag: "Found",
-      ref: { _tag: "Tag", repo: docs, tag: "v1" },
+      ref: { _tag: "Tag", repo: fork, tag: "v1" },
     });
   });
 
@@ -263,31 +250,80 @@ describe("resolve", () => {
   });
 });
 
+describe("cached repositories", () => {
+  const EXECUTOR = Repo.make("UsefulSoftwareCo/executor");
+  const caching = (...cachedRepos: Repo[]): Refs.Context => ({
+    ...context,
+    cachedRepos,
+  });
+
+  it("resolves a cached repository by its name, ignoring case and punctuation", () => {
+    for (const name of ["executor", "Executor", "useful-software-co-executor"])
+      expect(Refs.resolve(caching(EXECUTOR), name)).toEqual({
+        _tag: "Found",
+        ref: { _tag: "Repo", repo: EXECUTOR },
+        others: [],
+      });
+  });
+
+  it("lists every cached repository that shares the name", () => {
+    const fork = Repo.make("someone/Executor");
+    expect(Refs.resolve(caching(EXECUTOR, fork), "executor")).toEqual({
+      _tag: "Ambiguous",
+      name: "executor",
+      candidates: [
+        { name: EXECUTOR, version: "default branch", dependents: [] },
+        { name: fork, version: "default branch", dependents: [] },
+      ],
+    });
+  });
+
+  it("prefers the project's lock over a cached repository of the same name", () => {
+    expect(
+      Refs.resolve(caching(Repo.make("Effect-TS/effect")), "effect"),
+    ).toMatchObject({ _tag: "Found", ref: { _tag: "Lock" } });
+  });
+
+  it("finds a cached repository by its slug in any case", () => {
+    expect(
+      Refs.cachedRepo(
+        caching(EXECUTOR),
+        Repo.make("usefulsoftwareco/EXECUTOR"),
+      ),
+    ).toEqual(Option.some(EXECUTOR));
+  });
+
+  it("lists cached repositories after the other refs", () => {
+    expect(Refs.all(caching(EXECUTOR)).at(-1)).toEqual({
+      _tag: "Repo",
+      repo: EXECUTOR,
+    });
+  });
+});
+
 describe("all", () => {
   it("lists the project's refs in place of the globals they override", () => {
-    const docs = Repo.make("me/docs-fork");
+    const fork = Repo.make("me/t3code-fork");
     const names = Refs.all(
       declaring(
         new Map([
           ["mcp-server-mail", { repo: MAIL, tag: "2.4.0" }],
-          ["cloudflare-docs", { repo: docs, tag: "v1" }],
+          ["t3code", { repo: fork, tag: "v1" }],
         ]),
       ),
     );
     expect(names.filter((ref) => ref._tag === "Tag")).toEqual([
-      { _tag: "Tag", name: "cloudflare-docs", repo: docs, tag: "v1" },
       { _tag: "Tag", name: "mcp-server-mail", repo: MAIL, tag: "2.4.0" },
+      { _tag: "Tag", name: "t3code", repo: fork, tag: "v1" },
     ]);
-    expect(
-      names.filter((ref) => Refs.nameOf(ref) === "cloudflare-docs"),
-    ).toHaveLength(1);
+    expect(names.filter((ref) => Refs.nameOf(ref) === "t3code")).toHaveLength(
+      1,
+    );
   });
 
   it("lists an alias at the version its real package bundles", () => {
     expect(
-      Refs.all(bundling(CORE_BUNDLES)).filter(
-        (ref) => ref._tag !== "Branch" && ref._tag !== "Command",
-      ),
+      Refs.all(bundling(CORE_BUNDLES)).filter((ref) => ref._tag !== "Command"),
     ).toEqual([
       {
         _tag: "Bundled",
