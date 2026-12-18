@@ -97,6 +97,9 @@ const npmIndexOf = (path: Path.Path, cache: string, target: PnpmLock.Package) =>
     `${encodeURIComponent(target.name)}@${target.version}.json`,
   );
 
+const tagIndexOf = (path: Path.Path, cache: string, repo: Repo, tag: string) =>
+  path.join(cache, "index", "tag", `${repo}@${encodeURIComponent(tag)}.json`);
+
 const pointerOf = (path: Path.Path, cache: string, name: string) =>
   path.join(cache, "index", "global", `${name}.json`);
 
@@ -334,6 +337,25 @@ const npmSource = Effect.fn("Cache.npmSource")(function* (
   return source;
 });
 
+const tagSource = Effect.fn("Cache.tagSource")(function* (
+  cache: string,
+  repo: Repo,
+  tag: string,
+) {
+  const path = yield* Path.Path;
+  const file = tagIndexOf(path, cache, repo, tag);
+  const indexed = yield* read(Indexed, file);
+  if (Option.isSome(indexed)) {
+    yield* ensureEntry(cache, indexed.value);
+    return indexed.value;
+  }
+  const located = { repo, commit: yield* tagCommit(repo, [tag]) };
+  yield* ensureEntry(cache, located);
+  const source: Source = { ...located, directory: Option.none() };
+  yield* write(cache, Indexed, file, source);
+  return source;
+});
+
 const repoint = Effect.fn("Cache.repoint")(function* (
   cache: string,
   name: string,
@@ -455,15 +477,7 @@ const sourceOf = (cache: string, ref: Ref) =>
           ),
         ),
       ),
-    Tag: ({ name, repo, tag }) =>
-      globalSource(
-        cache,
-        name,
-        tag,
-        repo,
-        Option.none(),
-        tagCommit(repo, [tag]),
-      ),
+    Tag: ({ repo, tag }) => tagSource(cache, repo, tag),
   });
 
 const pathOf = (path: Path.Path, cache: string, source: Source) =>
@@ -513,20 +527,20 @@ const pointed = Effect.fnUntraced(function* (
   );
 });
 
-const npmStatus = Effect.fnUntraced(function* (
+const indexedStatus = Effect.fnUntraced(function* (
   cache: string,
-  target: PnpmLock.Package,
+  indexOf: (path: Path.Path) => string,
   version: string,
 ) {
   const path = yield* Path.Path;
   return {
     version,
-    path: yield* cachedPath(
-      cache,
-      yield* read(Indexed, npmIndexOf(path, cache, target)),
-    ),
+    path: yield* cachedPath(cache, yield* read(Indexed, indexOf(path))),
   };
 });
+
+const npmStatus = (cache: string, target: PnpmLock.Package, version: string) =>
+  indexedStatus(cache, (path) => npmIndexOf(path, cache, target), version);
 
 export const status = (cache: string, ref: Ref) =>
   Match.valueTags(ref, {
@@ -561,9 +575,6 @@ export const status = (cache: string, ref: Ref) =>
           }),
         ),
       ),
-    Tag: ({ name, repo, tag }) =>
-      Effect.map(pointed(cache, name, repo, tag), (found) => ({
-        version: tag,
-        path: found,
-      })),
+    Tag: ({ repo, tag }) =>
+      indexedStatus(cache, (path) => tagIndexOf(path, cache, repo, tag), tag),
   });

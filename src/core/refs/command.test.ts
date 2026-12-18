@@ -85,10 +85,19 @@ const declare = (rigging: unknown) => {
   );
 };
 
+const git = (cwd: string, ...args: string[]) =>
+  spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
+
 const rigging = (cwd: string, ...args: string[]) => {
   const result = spawnSync("vpx", [ENTRY, "refs", ...args], {
     cwd,
-    env: { ...process.env, XDG_CACHE_HOME: path.join(scratch, "cache") },
+    env: {
+      ...process.env,
+      XDG_CACHE_HOME: path.join(scratch, "cache"),
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
+      GIT_CONFIG_VALUE_0: "https://github.com/",
+    },
     encoding: "utf8",
   });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
@@ -254,6 +263,48 @@ describe("rigging refs with package.json refs", () => {
       expect(result.stderr).toContain(
         `${path.join(scratch, "project", "package.json")}: rigging.refs.pure-rand has the name of a package in ${path.join(scratch, "project", "pnpm-lock.yaml")}`,
       );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "keeps a copy for each tag projects declare under one name",
+    () => {
+      const remote = path.join(scratch, "remotes", "a", "mail.git");
+      fs.mkdirSync(remote, { recursive: true });
+      git(remote, "init", "-q");
+      const cached = ["1.0", "release/2.0", "3.0"].map((tag) => {
+        git(
+          remote,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@t",
+          "commit",
+          "-q",
+          "--allow-empty",
+          "-m",
+          tag,
+        );
+        git(remote, "tag", tag);
+        const copy = path.join(
+          scratch,
+          "cache",
+          "rigging",
+          "refs",
+          "v1",
+          `a/mail@${git(remote, "rev-parse", "HEAD")}`,
+        );
+        fs.mkdirSync(copy, { recursive: true });
+        return { tag, copy };
+      });
+      for (const { tag, copy } of [...cached, ...cached]) {
+        declare({ refs: { mail: { repo: "a/mail", tag } } });
+        const result = rigging(path.join(scratch, "project"), "path", "mail");
+        expect(result.stderr).toBe("");
+        expect(result.stdout.trim()).toBe(copy);
+      }
+      for (const { copy } of cached) expect(fs.existsSync(copy)).toBe(true);
     },
     TIMEOUT,
   );
