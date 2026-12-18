@@ -585,6 +585,47 @@ describe("rigging refs purge and forget", () => {
   );
 
   it(
+    "purges markers whose copy is gone and folders left empty",
+    () => {
+      const project = path.join(scratch, "project");
+      const [gone, last, busy] = ["4", "5", "6"].map((c) => c.repeat(40)) as [
+        string,
+        string,
+        string,
+      ];
+      fs.rmSync(cached("b/gone", gone, 2), { recursive: true });
+      fs.rmSync(cached("d/busy", busy, 0), { recursive: true });
+      cached("c/last", last, 31);
+      index(cacheOf("index", "tag", "c", "last@v1.json"), {
+        repo: "c/last",
+        commit: last,
+      });
+
+      const result = rigging(project, "purge");
+      expect(result.stderr).toBe("");
+      expect(removed(result.stdout)).toEqual(
+        [
+          cacheOf(`c/last@${last}`),
+          cacheOf("index", "tag", "c", "last@v1.json"),
+          usedOf("b/gone", gone),
+        ]
+          .map((file) => `removed ${file}`)
+          .toSorted(),
+      );
+      for (const folder of [
+        cacheOf("b"),
+        cacheOf("c"),
+        cacheOf("index", "used", "b"),
+        cacheOf("index", "used", "c"),
+        cacheOf("index", "tag", "c"),
+      ])
+        expect(fs.existsSync(folder), folder).toBe(false);
+      expect(fs.existsSync(usedOf("d/busy", busy))).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  it(
     "purges from path at most once a day, printing only the path",
     () => {
       const remote = remoteOf("a/mail");
@@ -666,7 +707,8 @@ describe("rigging refs purge and forget", () => {
       expect(removed(forgotten.stdout)).toEqual(
         [file, copy].map((removed) => `removed ${removed}`).toSorted(),
       );
-      expect(fs.existsSync(copy)).toBe(false);
+      for (const gone of [copy, cacheOf("a"), cacheOf("index", "repo", "a")])
+        expect(fs.existsSync(gone), gone).toBe(false);
       expect(requested()).toEqual([]);
 
       const missed = rigging(project, "path", "tool");

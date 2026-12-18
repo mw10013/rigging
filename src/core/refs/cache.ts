@@ -177,6 +177,16 @@ const staging = Effect.fnUntraced(function* (cache: string) {
   return yield* fs.makeTempDirectoryScoped({ directory });
 });
 
+const moveInto = Effect.fnUntraced(function* (from: string, to: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const attempt = Effect.andThen(
+    fs.makeDirectory(path.dirname(to), { recursive: true }),
+    fs.rename(from, to),
+  );
+  yield* attempt.pipe(Effect.catch(() => attempt));
+});
+
 const write = Effect.fnUntraced(function* <A>(
   cache: string,
   schema: Schema.Codec<A, string>,
@@ -190,8 +200,7 @@ const write = Effect.fnUntraced(function* <A>(
     Effect.gen(function* () {
       const staged = path.join(yield* staging(cache), "file.json");
       yield* fs.writeFileString(staged, `${text}\n`);
-      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-      yield* fs.rename(staged, file);
+      yield* moveInto(staged, file);
     }),
   );
 });
@@ -221,16 +230,13 @@ const ensureEntry = Effect.fn("Cache.ensureEntry")(function* (
         contents,
         "--strip-components=1",
       ]);
-      yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
-      yield* fs
-        .rename(contents, entry)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.flatMap(fs.exists(entry), (won) =>
-              won ? Effect.void : Effect.fail(error),
-            ),
+      yield* moveInto(contents, entry).pipe(
+        Effect.catch((error) =>
+          Effect.flatMap(fs.exists(entry), (won) =>
+            won ? Effect.void : Effect.fail(error),
           ),
-        );
+        ),
+      );
     }),
   );
   return entry;
@@ -498,6 +504,26 @@ const pathOf = (path: Path.Path, cache: string, source: Source) =>
     onSome: (directory) => path.join(entryOf(path, cache, source), directory),
   });
 
+const prune = Effect.fnUntraced(function* (directory: string, stop: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (
+    let current = directory;
+    current.startsWith(`${stop}${path.sep}`);
+    current = path.dirname(current)
+  ) {
+    const entries = yield* fs
+      .readDirectory(current)
+      .pipe(Effect.orElseSucceed(() => [""]));
+    if (entries.length > 0) return;
+    const removed = yield* fs.remove(current).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!removed) return;
+  }
+});
+
 const removeCopy = Effect.fnUntraced(function* (
   cache: string,
   located: Located,
@@ -505,20 +531,27 @@ const removeCopy = Effect.fnUntraced(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const entry = entryOf(path, cache, located);
+  const marker = usedOf(path, cache, located);
   const existed = yield* fs.exists(entry);
   yield* fs.remove(entry, { recursive: true, force: true });
-  yield* fs.remove(usedOf(path, cache, located), { force: true });
+  yield* fs.remove(marker, { force: true });
+  yield* prune(path.dirname(entry), cache);
+  yield* prune(path.dirname(marker), path.join(cache, "index", "used"));
   return existed ? [entry] : [];
 });
 
-const copies = Effect.fnUntraced(function* (cache: string) {
+const locatedIn = Effect.fnUntraced(function* (
+  directory: string,
+  skip: readonly string[] = [],
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  if (!(yield* fs.exists(directory))) return [];
   const found: Located[] = [];
-  for (const owner of yield* fs.readDirectoryEntries(cache))
-    if (owner.type === "Directory")
+  for (const owner of yield* fs.readDirectoryEntries(directory))
+    if (owner.type === "Directory" && !skip.includes(owner.name))
       for (const entry of yield* fs.readDirectory(
-        path.join(cache, owner.name),
+        path.join(directory, owner.name),
       )) {
         const at = entry.lastIndexOf("@");
         if (at > 0)
@@ -534,6 +567,8 @@ const copies = Effect.fnUntraced(function* (cache: string) {
   return found;
 });
 
+const OWN = ["index", ".staging"];
+
 export const purge = Effect.fn("Cache.purge")(function* (cache: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -541,7 +576,7 @@ export const purge = Effect.fn("Cache.purge")(function* (cache: string) {
   yield* touch(purgedOf(path, cache));
   const cutoff = DateTime.subtractDuration(yield* DateTime.now, COPY_TTL);
   const removed: string[] = [];
-  for (const located of yield* copies(cache)) {
+  for (const located of yield* locatedIn(cache, OWN)) {
     const marker = usedOf(path, cache, located);
     const usedAt = yield* modifiedAt(marker);
     if (Option.isNone(usedAt)) yield* touch(marker);
@@ -560,10 +595,28 @@ export const purge = Effect.fn("Cache.purge")(function* (cache: string) {
         !(yield* fs.exists(entryOf(path, cache, copyOf(recorded.value))))
       ) {
         yield* fs.remove(indexed);
+        yield* prune(path.dirname(indexed), index);
         removed.push(indexed);
       }
     }
   }
+  const used = path.join(cache, "index", "used");
+  const settled = DateTime.subtractDuration(yield* DateTime.now, STAGING_TTL);
+  for (const located of yield* locatedIn(used)) {
+    const marker = usedOf(path, cache, located);
+    const usedAt = yield* modifiedAt(marker);
+    if (
+      Option.isSome(usedAt) &&
+      DateTime.isLessThan(usedAt.value, settled) &&
+      !(yield* fs.exists(entryOf(path, cache, located)))
+    ) {
+      yield* removeCopy(cache, located);
+      removed.push(marker);
+    }
+  }
+  for (const owner of yield* fs.readDirectoryEntries(cache))
+    if (owner.type === "Directory" && !OWN.includes(owner.name))
+      yield* prune(path.join(cache, owner.name), cache);
   return removed;
 });
 
@@ -597,6 +650,7 @@ export const forget = Effect.fn("Cache.forget")(function* (
   if (!(yield* fs.exists(file))) return [];
   const recorded = yield* read(Recorded, file);
   yield* fs.remove(file);
+  yield* prune(path.dirname(file), path.join(cache, "index"));
   return [
     file,
     ...(Option.isSome(recorded)
