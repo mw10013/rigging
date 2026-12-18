@@ -588,11 +588,13 @@ describe("rigging refs purge and forget", () => {
     "purges markers whose copy is gone and folders left empty",
     () => {
       const project = path.join(scratch, "project");
-      const [gone, last] = ["4", "5"].map((c) => c.repeat(40)) as [
+      const [gone, last, busy] = ["4", "5", "6"].map((c) => c.repeat(40)) as [
+        string,
         string,
         string,
       ];
-      fs.rmSync(cached("b/gone", gone, 1), { recursive: true });
+      fs.rmSync(cached("b/gone", gone, 2), { recursive: true });
+      fs.rmSync(cached("d/busy", busy, 0), { recursive: true });
       cached("c/last", last, 31);
       index(cacheOf("index", "tag", "c", "last@v1.json"), {
         repo: "c/last",
@@ -618,6 +620,7 @@ describe("rigging refs purge and forget", () => {
         cacheOf("index", "tag", "c"),
       ])
         expect(fs.existsSync(folder), folder).toBe(false);
+      expect(fs.existsSync(usedOf("d/busy", busy))).toBe(true);
     },
     TIMEOUT,
   );
@@ -704,7 +707,8 @@ describe("rigging refs purge and forget", () => {
       expect(removed(forgotten.stdout)).toEqual(
         [file, copy].map((removed) => `removed ${removed}`).toSorted(),
       );
-      expect(fs.existsSync(copy)).toBe(false);
+      for (const gone of [copy, cacheOf("a"), cacheOf("index", "repo", "a")])
+        expect(fs.existsSync(gone), gone).toBe(false);
       expect(requested()).toEqual([]);
 
       const missed = rigging(project, "path", "tool");

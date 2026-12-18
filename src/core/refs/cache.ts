@@ -177,6 +177,16 @@ const staging = Effect.fnUntraced(function* (cache: string) {
   return yield* fs.makeTempDirectoryScoped({ directory });
 });
 
+const moveInto = Effect.fnUntraced(function* (from: string, to: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const attempt = Effect.andThen(
+    fs.makeDirectory(path.dirname(to), { recursive: true }),
+    fs.rename(from, to),
+  );
+  yield* attempt.pipe(Effect.catch(() => attempt));
+});
+
 const write = Effect.fnUntraced(function* <A>(
   cache: string,
   schema: Schema.Codec<A, string>,
@@ -190,8 +200,7 @@ const write = Effect.fnUntraced(function* <A>(
     Effect.gen(function* () {
       const staged = path.join(yield* staging(cache), "file.json");
       yield* fs.writeFileString(staged, `${text}\n`);
-      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-      yield* fs.rename(staged, file);
+      yield* moveInto(staged, file);
     }),
   );
 });
@@ -221,16 +230,13 @@ const ensureEntry = Effect.fn("Cache.ensureEntry")(function* (
         contents,
         "--strip-components=1",
       ]);
-      yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
-      yield* fs
-        .rename(contents, entry)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.flatMap(fs.exists(entry), (won) =>
-              won ? Effect.void : Effect.fail(error),
-            ),
+      yield* moveInto(contents, entry).pipe(
+        Effect.catch((error) =>
+          Effect.flatMap(fs.exists(entry), (won) =>
+            won ? Effect.void : Effect.fail(error),
           ),
-        );
+        ),
+      );
     }),
   );
   return entry;
@@ -510,7 +516,11 @@ const prune = Effect.fnUntraced(function* (directory: string, stop: string) {
       .readDirectory(current)
       .pipe(Effect.orElseSucceed(() => [""]));
     if (entries.length > 0) return;
-    yield* fs.remove(current);
+    const removed = yield* fs.remove(current).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!removed) return;
   }
 });
 
@@ -591,11 +601,19 @@ export const purge = Effect.fn("Cache.purge")(function* (cache: string) {
     }
   }
   const used = path.join(cache, "index", "used");
-  for (const located of yield* locatedIn(used))
-    if (!(yield* fs.exists(entryOf(path, cache, located)))) {
+  const settled = DateTime.subtractDuration(yield* DateTime.now, STAGING_TTL);
+  for (const located of yield* locatedIn(used)) {
+    const marker = usedOf(path, cache, located);
+    const usedAt = yield* modifiedAt(marker);
+    if (
+      Option.isSome(usedAt) &&
+      DateTime.isLessThan(usedAt.value, settled) &&
+      !(yield* fs.exists(entryOf(path, cache, located)))
+    ) {
       yield* removeCopy(cache, located);
-      removed.push(usedOf(path, cache, located));
+      removed.push(marker);
     }
+  }
   for (const owner of yield* fs.readDirectoryEntries(cache))
     if (owner.type === "Directory" && !OWN.includes(owner.name))
       yield* prune(path.join(cache, owner.name), cache);
@@ -632,6 +650,7 @@ export const forget = Effect.fn("Cache.forget")(function* (
   if (!(yield* fs.exists(file))) return [];
   const recorded = yield* read(Recorded, file);
   yield* fs.remove(file);
+  yield* prune(path.dirname(file), path.join(cache, "index"));
   return [
     file,
     ...(Option.isSome(recorded)
