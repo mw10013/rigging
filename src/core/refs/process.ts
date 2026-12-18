@@ -15,13 +15,14 @@ export const run = Effect.fn("Process.run")(function* (
   directory: string,
   executable: string,
   args: readonly string[],
+  stderr: "inherit" | "ignore" = "inherit",
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const process = yield* spawner.spawn(
     ChildProcess.make(executable, args, {
       cwd: directory,
       stdin: "ignore",
-      stderr: "inherit",
+      stderr,
       env: { GIT_TERMINAL_PROMPT: "0" },
       extendEnv: true,
     }),

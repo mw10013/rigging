@@ -195,7 +195,8 @@ resolves a name in this order:
 
 Otherwise `path` fails with `no ref named <name>`, lists up to 10 GitHub repositories with that
 name by stars (or the 5 closest), and downloads nothing. Without GitHub's search it lists the
-available names.
+available names. GitHub calls use `GH_TOKEN`, `GITHUB_TOKEN` or the `gh` login when there is one,
+since GitHub allows only 10 searches a minute without one.
 
 An `<owner>/<repo>` input names a GitHub repository at its default branch. GitHub gives its
 canonical name, so case variants and renamed repositories share one copy. It is checked against
