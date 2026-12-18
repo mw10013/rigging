@@ -8,8 +8,8 @@
 - `refs-path-direct` resolves a direct dependency from `pnpm-lock.yaml` and prints its source folder.
 - `refs-path-scoped` resolves a scoped package by the name after the slash (`platform-node`).
 - `refs-path-bundled` resolves a name a direct dependency bundles (`vite`, `rolldown`) and notes it on stderr.
-- `refs-path-global` resolves a row of the global table (`cloudflare-docs`).
-- `refs-path-missing` fails with `no ref named <name>` and lists the names.
+- `refs-path-repo` resolves a GitHub `<owner>/<repo>` at its default branch, in any case, to one copy; then its name alone resolves.
+- `refs-path-missing` fails with `no ref named <name>`, lists GitHub repositories with that name, and downloads nothing.
 - `refs-project` reads another project with `-p <dir>`.
 - `refs-package-json` resolves a repository at a tag that the project's `package.json` declares under `rigging.refs`, and lists it with the origin `package.json`.
 
@@ -29,7 +29,8 @@ Preconditions:
 - **Direct path.** `step refs/03-path --in {checkout} -- rigging refs path effect`. Exit 0, stdout is one line, `$RUN/scratch/cache/rigging/refs/v1/Effect-TS/effect@<commit>/packages/effect`, and stderr names other versions in the lock (`also in lock: 4.1.4 (via ...)`). Second view: `step refs/04-manifest -- cat <path>/package.json` shows `"version": "4.2.1"`.
 - **Scoped name.** `step refs/05-scoped --in {checkout} -- rigging refs path platform-node`. Exit 0, a path under the same `Effect-TS/effect@<commit>` copy, since packages released together share one copy.
 - **Listed after download.** `step refs/06-list --in {checkout} -- rigging refs list`. `effect` and `@effect/platform-node` now show their paths.
-- **Missing.** `step refs/07-missing --in {checkout} -- rigging refs path no-such-ref`. Exit 1, stderr `no ref named no-such-ref` and the available names.
+- **Missing.** `step refs/07-missing --in {checkout} -- rigging refs path executor`. Exit 1, stderr `no ref named executor`, then `<owner>/<repo>  ★<stars>  <description>` lines that include `UsefulSoftwareCo/executor`, and the `rigging refs path <owner>/<repo>` hint. Second view: `step refs/07b-cache -- ls cache/rigging/refs/v1` shows no `UsefulSoftwareCo`.
+- **Repository.** `step refs/09-slug --in {checkout} -- rigging refs path UsefulSoftwareCo/executor`, then `refs/10-case` with `usefulsoftwareco/EXECUTOR` and `refs/11-name` with `executor`. Each exits 0 and prints the same `.../UsefulSoftwareCo/executor@<commit>` path; `refs/11-name` runs no search. `refs/12-list` shows `UsefulSoftwareCo/executor  default branch  cached  <path>`.
 - **Other project.** `step refs/08-project -- rigging refs list -p {checkout}/fixtures/local`. It lists the fixture's own lock entries (`effect 4.1.4`).
 
 ## Gotchas
@@ -37,4 +38,5 @@ Preconditions:
 - Outside `step`, without `XDG_CACHE_HOME`, `path` writes to `~/.cache/rigging/refs/v1`, which every project on the machine shares. A cached copy also hides a broken download.
 - `path` on the Effect monorepo downloads the whole repository at that tag. Expect a large download on a cold cache.
 - `path` needs `git` and `tar`. A tool ref (`t3code`) needs its tool on `PATH` and fails without it.
-- A branch ref (`cloudflare-docs`) checks GitHub at most once a day, so a second `path` the same day proves nothing about the network path.
+- A repository ref checks GitHub at most once a day, so a second `path` the same day proves nothing about the network path.
+- GitHub allows 10 unauthenticated searches a minute and 60 other API calls an hour; past that, a miss prints `GitHub search failed` with the available names.
