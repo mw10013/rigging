@@ -52,7 +52,6 @@ const Pointer = Schema.fromJsonString(
     version: Schema.String,
     checkedAt: Schema.DateTimeUtcFromString,
     current: Located,
-    previous: Schema.OptionFromOptionalKey(Located),
   }),
   { space: 2 },
 );
@@ -356,35 +355,6 @@ const tagSource = Effect.fn("Cache.tagSource")(function* (
   return source;
 });
 
-const repoint = Effect.fn("Cache.repoint")(function* (
-  cache: string,
-  file: string,
-  version: string,
-  located: Located,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const before = yield* read(Pointer, file);
-  const same = (other: Located) =>
-    other.repo === located.repo && other.commit === located.commit;
-  const pointer: Pointer = {
-    version,
-    checkedAt: yield* DateTime.now,
-    current: located,
-    previous: Option.flatMap(before, ({ current, previous }) =>
-      same(current) ? previous : Option.some(current),
-    ),
-  };
-  yield* write(cache, Pointer, file, pointer);
-  if (Option.isSome(before) && !same(before.value.current))
-    for (const dropped of Option.toArray(before.value.previous))
-      if (!same(dropped))
-        yield* fs.remove(entryOf(path, cache, dropped), {
-          recursive: true,
-          force: true,
-        });
-});
-
 const fresh = Effect.fnUntraced(function* (
   pointer: Option.Option<Pointer>,
   repo: Repo,
@@ -440,7 +410,12 @@ const pointedSource = Effect.fnUntraced(function* <E, R>(
     ? kept.value
     : { repo, commit: yield* commit };
   yield* ensureEntry(cache, located);
-  if (Option.isNone(kept)) yield* repoint(cache, file, version, located);
+  if (Option.isNone(kept))
+    yield* write(cache, Pointer, file, {
+      version,
+      checkedAt: yield* DateTime.now,
+      current: located,
+    });
   return { ...located, directory: Option.none<string>() };
 });
 
