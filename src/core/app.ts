@@ -74,14 +74,21 @@ const decodeManifest = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.String,
-      rigging: Schema.optionalKey(
-        Schema.Struct({
-          deployPathsIgnore: Schema.optionalKey(Schema.Array(Schema.String)),
-          s3Credentials: Schema.optionalKey(S3Credentials),
-        }),
-      ),
+      rigging: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
     }),
   ),
+);
+
+const decodeRigging = Schema.decodeUnknownSync(
+  Schema.Struct({
+    deployPathsIgnore: Schema.optionalKey(Schema.Array(Schema.String)),
+    refs: Schema.optionalKey(Schema.Unknown),
+    s3Credentials: Schema.optionalKey(S3Credentials),
+  }).annotate({
+    messageUnexpectedKey:
+      "package.json's rigging holds a key rigging does not read",
+  }),
+  { onExcessProperty: "error" },
 );
 
 /**
@@ -100,15 +107,13 @@ const decodeManifest = Schema.decodeUnknownSync(
 export const app = (directory: string = process.cwd()): App => {
   const root = appRoot(directory);
   if (root === undefined) throw new NoAppError({ directory });
-  const { name, rigging } = decodeManifest(
+  const manifest = decodeManifest(
     readFileSync(path.join(root, "package.json"), "utf8"),
   );
-  return {
-    root,
-    name,
-    deployPathsIgnore: rigging?.deployPathsIgnore ?? [],
-    s3Credentials: rigging?.s3Credentials ?? {},
-  };
+  const { deployPathsIgnore = [], s3Credentials = {} } = decodeRigging(
+    manifest.rigging ?? {},
+  );
+  return { root, name: manifest.name, deployPathsIgnore, s3Credentials };
 };
 
 /**

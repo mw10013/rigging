@@ -88,6 +88,26 @@ describe("app", () => {
     });
   });
 
+  it("refuses a key under rigging that rigging does not read, naming it, and keeps package.json's own keys open", () => {
+    const directory = path.join(scratch, "unknown-key");
+    fs.mkdirSync(path.join(directory, ".git"), { recursive: true });
+    const write = (rigging: unknown) => {
+      fs.writeFileSync(
+        path.join(directory, "package.json"),
+        JSON.stringify({ name: "biz", private: true, scripts: {}, rigging }),
+      );
+    };
+    write({ deployPathsIgnore: [], deployPathIgnore: ["docs/**"] });
+    expect(() => app(directory)).toThrow(
+      `package.json's rigging holds a key rigging does not read\n  at ["deployPathIgnore"]`,
+    );
+    write({ deployPathsIgnore: ["docs/**"] });
+    expect(app(directory)).toMatchObject({
+      name: "biz",
+      deployPathsIgnore: ["docs/**"],
+    });
+  });
+
   describe("s3Credentials", () => {
     const appWith = (rigging: unknown) => {
       const directory = fs.mkdtempSync(path.join(scratch, "credentials-"));
