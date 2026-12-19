@@ -296,13 +296,13 @@ export default Schema.Struct({
   };
 };
 
-const S3_CREDENTIALS = {
+const S3_GRANTS = {
   UPLOAD_S3: { access: "write", buckets: { staging: "baton-uploads" } },
   ARCHIVE_S3: { access: "read", buckets: { production: "baton-archive" } },
 };
 
-const withS3Credentials = (name: string) =>
-  JSON.stringify({ name, rigging: { s3Credentials: S3_CREDENTIALS } });
+const withS3Grants = (name: string) =>
+  JSON.stringify({ name, rigging: { s3Grants: S3_GRANTS } });
 
 const printing = (printed: string[]) =>
   Effect.provideService(Console.Console, {
@@ -422,7 +422,7 @@ describe("check", () => {
   });
 
   it("plans the app stack with a placeholder for each S3 credential the stage has a bucket for, since only the secret holds the minted value", async () => {
-    write("package.json", withS3Credentials(name));
+    write("package.json", withS3Grants(name));
     const { exit } = await checked({ CLOUDFLARE_ACCOUNT_ID: "account-1" });
     expect(failureOf(exit)).toBe("");
     expect(read("upload-s3")).toBe(
@@ -564,7 +564,7 @@ describe("up", () => {
   });
 
   it("names the S3 credentials the CI stack mints for the stage, and none it has no bucket for", async () => {
-    write("package.json", withS3Credentials(name));
+    write("package.json", withS3Grants(name));
     const { exit, printed } = await runUp("staging");
     expect(failureOf(exit)).toBe("");
     expect(printed).toContain(
@@ -601,12 +601,12 @@ export default Schema.Struct({
       },
     ],
   ] as const)
-    it(`refuses, before any write, a declared S3 credential that ${where} also holds, naming it and never a value`, async () => {
-      write("package.json", withS3Credentials(name));
+    it(`refuses, before any write, an S3 grant that ${where} also holds, naming it and never a value`, async () => {
+      write("package.json", withS3Grants(name));
       arrange();
       const { exit } = await runUp("staging");
       expect(failureOf(exit)).toContain(
-        `.env.staging or stacks/stage-env.ts holds ${variable}, which package.json's rigging.s3Credentials declares`,
+        `.env.staging or stacks/stage-env.ts holds ${variable}, which package.json's rigging.s3Grants declares`,
       );
       expect(failureOf(exit)).not.toContain(SECRET);
       expect(read("calls.log")).toBe("");
@@ -1291,13 +1291,10 @@ export default Schema.Struct({
       secretAccessKey: "s3-secret-access-key",
     });
     beforeEach(() => {
-      fs.writeFileSync(
-        path.join(root, "package.json"),
-        withS3Credentials(name),
-      );
+      fs.writeFileSync(path.join(root, "package.json"), withS3Grants(name));
     });
 
-    it("takes the stage's declared credentials as rigging's, not the app's fields, masks each value and its secret access key, and deploys with them", async () => {
+    it("takes the credentials for the stage's grants as rigging's, not the app's fields, masks each value and its secret access key, and deploys with them", async () => {
       const { result, events } = await run({
         RIGGING_STAGE_ENV: `${DOTENV}\nUPLOAD_S3='${UPLOAD_S3}'`,
       });
@@ -1316,11 +1313,11 @@ export default Schema.Struct({
       });
     });
 
-    it("fails naming a declared credential the secret lacks or holds unreadable, pointing at stage up, printing and spawning nothing", async () => {
+    it("fails naming a granted variable the secret lacks or holds unreadable, pointing at stage up, printing and spawning nothing", async () => {
       for (const [extra, problem] of [
         [
           "",
-          "RIGGING_STAGE_ENV lacks UPLOAD_S3, which package.json's rigging.s3Credentials declares for staging; run vp run stage up staging",
+          "RIGGING_STAGE_ENV lacks UPLOAD_S3, which package.json's rigging.s3Grants declares for staging; run vp run stage up staging",
         ],
         ["UPLOAD_S3=", "RIGGING_STAGE_ENV lacks UPLOAD_S3,"],
         [
@@ -1337,7 +1334,7 @@ export default Schema.Struct({
       }
     });
 
-    it("refuses a declared credential the stage's fields also declare", async () => {
+    it("refuses a granted variable the stage's fields also declare", async () => {
       fs.writeFileSync(
         path.join(root, "stacks/stage-env.ts"),
         fs
@@ -1351,7 +1348,7 @@ export default Schema.Struct({
         RIGGING_STAGE_ENV: `${DOTENV}\nUPLOAD_S3='${UPLOAD_S3}'`,
       });
       expect(failureOf(result)).toContain(
-        "RIGGING_STAGE_ENV or stacks/stage-env.ts holds UPLOAD_S3, which package.json's rigging.s3Credentials declares",
+        "RIGGING_STAGE_ENV or stacks/stage-env.ts holds UPLOAD_S3, which package.json's rigging.s3Grants declares",
       );
       expect(events).toStrictEqual([]);
     });

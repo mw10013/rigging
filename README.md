@@ -100,13 +100,14 @@ would do.
 A Worker that talks to R2 over its S3 API, such as to presign uploads, needs S3 credentials, and
 the deploy token cannot mint them: Cloudflare refuses a token that another token minted any
 permission to manage tokens. So the CI stack mints them on `up`, from the laptop's credential.
-The app declares each one in its `package.json`: the variable, the access to the bucket's objects
-(`read`, `write` or `read-write`) and the bucket on each stage.
+The app declares a grant for each one under `rigging.s3Grants` in its `package.json`: the
+variable, the access to the bucket's objects (`read`, `write` or `read-write`) and the bucket on
+each stage.
 
 ```json
 {
   "rigging": {
-    "s3Credentials": {
+    "s3Grants": {
       "UPLOAD_PROBE_S3": {
         "access": "write",
         "buckets": { "staging": "biz-staging-upload-probe" }

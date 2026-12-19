@@ -1,6 +1,6 @@
 /**
- * The S3 credentials an app declares in `package.json`'s `rigging.s3Credentials`. For each
- * variable with a bucket on a {@link Deployed} stage, the CI stack mints an account-owned API token
+ * Mints S3 credentials from the grants an app declares in `package.json`'s `rigging.s3Grants`. For
+ * each variable with a bucket on a {@link Deployed} stage, the CI stack mints an account-owned API token
  * that holds only that bucket's object permissions, and the stage's repository secret holds the
  * variable as the JSON of Alchemy's {@link S3CredentialsValue}. R2 derives S3 credentials from any
  * API token: the access key id is the token's id and the secret access key the SHA-256 of its value.
@@ -18,23 +18,22 @@ import {
 } from "@alchemy.run/cloudflare/R2/S3CredentialsBinding";
 import * as Record from "effect/Record";
 
-import type { App, S3Credential } from "#rigging/core/app.ts";
+import type { App, S3Grant } from "#rigging/core/app.ts";
 
 import type { Deployed } from "./stage.ts";
 import { deployTokenOf } from "./workflow.ts";
 
-export interface StageS3Credential {
+export interface StageS3Grant {
   readonly variable: string;
   readonly bucketName: string;
-  readonly access: S3Credential["access"];
+  readonly access: S3Grant["access"];
 }
 
-/** The credentials `stage` has a bucket for; a variable with none gets nothing on it. */
-export const stageS3Credentials = (
-  credentials: App["s3Credentials"],
+export const stageS3Grants = (
+  grants: App["s3Grants"],
   stage: Deployed,
-): readonly StageS3Credential[] =>
-  Record.toEntries(credentials).flatMap(([variable, { access, buckets }]) => {
+): readonly StageS3Grant[] =>
+  Record.toEntries(grants).flatMap(([variable, { access, buckets }]) => {
     const bucketName = buckets[stage];
     return bucketName === undefined ? [] : [{ variable, bucketName, access }];
   });
@@ -47,9 +46,9 @@ export const s3CredentialTokenOf = (
 ) => `${deployTokenOf(app, stage)} ${variable}`;
 
 /** Alchemy's policy for `access` to the objects of one bucket in the default jurisdiction. */
-export const s3CredentialPolicies = (
+export const s3GrantPolicies = (
   accountId: string,
-  { bucketName, access }: StageS3Credential,
+  { bucketName, access }: StageS3Grant,
 ): Cloudflare.ApiToken.Policy[] => [
   s3CredentialsPolicy(accountId, bucketName, "default", access),
 ];

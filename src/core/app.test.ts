@@ -34,7 +34,7 @@ describe("app", () => {
       root: path.join(repository, "apps/web"),
       name: "web",
       deployPathsIgnore: [],
-      s3Credentials: {},
+      s3Grants: {},
     });
   });
 
@@ -43,13 +43,13 @@ describe("app", () => {
       root: path.join(repository, "apps/web"),
       name: "web",
       deployPathsIgnore: [],
-      s3Credentials: {},
+      s3Grants: {},
     });
     expect(app(path.join(repository, "docs"))).toEqual({
       root: repository,
       name: "monorepo",
       deployPathsIgnore: [],
-      s3Credentials: {},
+      s3Grants: {},
     });
   });
 
@@ -108,9 +108,9 @@ describe("app", () => {
     });
   });
 
-  describe("s3Credentials", () => {
+  describe("s3Grants", () => {
     const appWith = (rigging: unknown) => {
-      const directory = fs.mkdtempSync(path.join(scratch, "credentials-"));
+      const directory = fs.mkdtempSync(path.join(scratch, "grants-"));
       fs.mkdirSync(path.join(directory, ".git"));
       fs.writeFileSync(
         path.join(directory, "package.json"),
@@ -120,7 +120,7 @@ describe("app", () => {
     };
 
     it("reads each variable's access and per-stage buckets", () => {
-      const s3Credentials = {
+      const s3Grants = {
         UPLOAD_PROBE_S3: {
           access: "write",
           buckets: { staging: "biz-staging-upload-probe" },
@@ -133,15 +133,11 @@ describe("app", () => {
           },
         },
       };
-      expect(appWith({ s3Credentials })().s3Credentials).toStrictEqual(
-        s3Credentials,
-      );
+      expect(appWith({ s3Grants })().s3Grants).toStrictEqual(s3Grants);
     });
 
     it("defaults to none", () => {
-      expect(appWith({ deployPathsIgnore: [] })().s3Credentials).toStrictEqual(
-        {},
-      );
+      expect(appWith({ deployPathsIgnore: [] })().s3Grants).toStrictEqual({});
     });
 
     it("refuses a name that is not UPPER_SNAKE or that rigging's own variables use, naming it", () => {
@@ -154,21 +150,21 @@ describe("app", () => {
         "DEVKIT_STAGE_RUN",
       ]) {
         const read = appWith({
-          s3Credentials: {
+          s3Grants: {
             OK_S3: { access: "read", buckets: {} },
             [name]: { access: "read", buckets: {} },
           },
         });
-        expect(read).toThrow(`rigging.s3Credentials names ${name}:`);
+        expect(read).toThrow(`rigging.s3Grants names ${name}:`);
       }
     });
 
     it("refuses an unknown access or an invalid bucket name", () => {
-      for (const credential of [
+      for (const grant of [
         { access: "admin", buckets: {} },
         { access: "read", buckets: { staging: "Upper_Case" } },
       ])
-        expect(appWith({ s3Credentials: { UPLOAD_S3: credential } })).toThrow();
+        expect(appWith({ s3Grants: { UPLOAD_S3: grant } })).toThrow();
     });
   });
 
