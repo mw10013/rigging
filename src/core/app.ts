@@ -22,42 +22,41 @@ export interface App {
    */
   readonly deployPathsIgnore: readonly string[];
   /**
-   * `package.json`'s `rigging.s3Credentials`, default `{}`: per variable, the R2 bucket of each
-   * deployed stage, in the default jurisdiction, and the access to its objects. `rigging stage up` mints a token for each one
+   * `package.json`'s `rigging.s3Grants`, default `{}`: per variable, the access granted to the objects of
+   * an R2 bucket on each deployed stage, in the default jurisdiction. `rigging stage up` mints a token for each grant
    * the stage has a bucket for and puts its S3 credentials in the stage's repository secret.
    */
-  readonly s3Credentials: Readonly<Record<string, S3Credential>>;
+  readonly s3Grants: Readonly<Record<string, S3Grant>>;
 }
 
-/** The object access an S3 credential grants on its bucket, in Alchemy's `S3CredentialsAccess` terms. */
-const S3CredentialAccess = Schema.Literals(["read", "write", "read-write"]);
+const S3GrantAccess = Schema.Literals(["read", "write", "read-write"]);
 
 /** @see https://developers.cloudflare.com/r2/buckets/create-buckets/#bucket-level-operations */
 const BucketName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u),
 );
 
-const S3Credential = Schema.Struct({
-  access: S3CredentialAccess,
+const S3Grant = Schema.Struct({
+  access: S3GrantAccess,
   buckets: Schema.Struct({
     staging: Schema.optionalKey(BucketName),
     production: Schema.optionalKey(BucketName),
   }),
 });
-export type S3Credential = typeof S3Credential.Type;
+export type S3Grant = typeof S3Grant.Type;
 
-const S3_CREDENTIAL_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u;
+const S3_GRANT_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u;
 
 const RESERVED_PREFIX = /^(?:CLOUDFLARE|RIGGING|DEVKIT)_/u;
 
-const S3Credentials = Schema.Record(Schema.String, S3Credential).check(
-  Schema.makeFilter((credentials) => {
-    const invalid = Object.keys(credentials).filter(
-      (name) => !S3_CREDENTIAL_NAME.test(name) || RESERVED_PREFIX.test(name),
+const S3Grants = Schema.Record(Schema.String, S3Grant).check(
+  Schema.makeFilter((grants) => {
+    const invalid = Object.keys(grants).filter(
+      (name) => !S3_GRANT_NAME.test(name) || RESERVED_PREFIX.test(name),
     );
     return (
       invalid.length === 0 ||
-      `rigging.s3Credentials names ${invalid.join(", ")}: a name is UPPER_SNAKE and starts with none of CLOUDFLARE_, RIGGING_ and DEVKIT_`
+      `rigging.s3Grants names ${invalid.join(", ")}: a name is UPPER_SNAKE and starts with none of CLOUDFLARE_, RIGGING_ and DEVKIT_`
     );
   }),
 );
@@ -74,14 +73,21 @@ const decodeManifest = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.String,
-      rigging: Schema.optionalKey(
-        Schema.Struct({
-          deployPathsIgnore: Schema.optionalKey(Schema.Array(Schema.String)),
-          s3Credentials: Schema.optionalKey(S3Credentials),
-        }),
-      ),
+      rigging: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
     }),
   ),
+);
+
+const decodeRigging = Schema.decodeUnknownSync(
+  Schema.Struct({
+    deployPathsIgnore: Schema.optionalKey(Schema.Array(Schema.String)),
+    refs: Schema.optionalKey(Schema.Unknown),
+    s3Grants: Schema.optionalKey(S3Grants),
+  }).annotate({
+    messageUnexpectedKey:
+      "package.json's rigging holds a key rigging does not read",
+  }),
+  { onExcessProperty: "error" },
 );
 
 /**
@@ -100,15 +106,13 @@ const decodeManifest = Schema.decodeUnknownSync(
 export const app = (directory: string = process.cwd()): App => {
   const root = appRoot(directory);
   if (root === undefined) throw new NoAppError({ directory });
-  const { name, rigging } = decodeManifest(
+  const manifest = decodeManifest(
     readFileSync(path.join(root, "package.json"), "utf8"),
   );
-  return {
-    root,
-    name,
-    deployPathsIgnore: rigging?.deployPathsIgnore ?? [],
-    s3Credentials: rigging?.s3Credentials ?? {},
-  };
+  const { deployPathsIgnore = [], s3Grants = {} } = decodeRigging(
+    manifest.rigging ?? {},
+  );
+  return { root, name: manifest.name, deployPathsIgnore, s3Grants };
 };
 
 /**

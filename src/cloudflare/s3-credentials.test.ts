@@ -4,13 +4,13 @@ import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  s3CredentialPolicies,
   s3CredentialsValue,
   s3CredentialTokenOf,
-  stageS3Credentials,
+  s3GrantPolicies,
+  stageS3Grants,
 } from "./s3-credentials.ts";
 
-const CREDENTIALS = {
+const GRANTS = {
   UPLOAD_PROBE_S3: {
     access: "write",
     buckets: { staging: "biz-staging-upload-probe" },
@@ -21,9 +21,9 @@ const CREDENTIALS = {
   },
 } as const;
 
-describe("stageS3Credentials", () => {
+describe("stageS3Grants", () => {
   it("is each variable with a bucket on the stage, and nothing for one without", () => {
-    expect(stageS3Credentials(CREDENTIALS, "staging")).toStrictEqual([
+    expect(stageS3Grants(GRANTS, "staging")).toStrictEqual([
       {
         variable: "UPLOAD_PROBE_S3",
         bucketName: "biz-staging-upload-probe",
@@ -35,14 +35,14 @@ describe("stageS3Credentials", () => {
         access: "read-write",
       },
     ]);
-    expect(stageS3Credentials(CREDENTIALS, "production")).toStrictEqual([
+    expect(stageS3Grants(GRANTS, "production")).toStrictEqual([
       {
         variable: "ARCHIVE_S3",
         bucketName: "biz-archive",
         access: "read-write",
       },
     ]);
-    expect(stageS3Credentials({}, "staging")).toStrictEqual([]);
+    expect(stageS3Grants({}, "staging")).toStrictEqual([]);
   });
 });
 
@@ -54,7 +54,7 @@ describe("s3CredentialTokenOf", () => {
   });
 });
 
-describe("s3CredentialPolicies", () => {
+describe("s3GrantPolicies", () => {
   const groupNames = (
     policies: readonly Cloudflare.ApiToken.Policy[],
   ): readonly string[] =>
@@ -76,7 +76,7 @@ describe("s3CredentialPolicies", () => {
         ],
       ],
     ] as const) {
-      const policies = s3CredentialPolicies("account-1", {
+      const policies = s3GrantPolicies("account-1", {
         variable: "UPLOAD_PROBE_S3",
         bucketName: "biz-staging-upload-probe",
         access,
@@ -98,7 +98,7 @@ describe("s3CredentialPolicies", () => {
 
   it("names only groups Alchemy's catalog holds, none of which manages tokens", () => {
     const names = groupNames(
-      s3CredentialPolicies("account-1", {
+      s3GrantPolicies("account-1", {
         variable: "ARCHIVE_S3",
         bucketName: "biz-archive",
         access: "read-write",

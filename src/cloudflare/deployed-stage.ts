@@ -36,7 +36,7 @@ import {
   type StageFields,
 } from "./deployed-stack.ts";
 import { parseDotenv, serializeDotenv } from "./dotenv.ts";
-import { s3CredentialsValue, stageS3Credentials } from "./s3-credentials.ts";
+import { s3CredentialsValue, stageS3Grants } from "./s3-credentials.ts";
 import {
   branchOf,
   Deployed,
@@ -143,24 +143,24 @@ const loadStageFields = Effect.fn("DeployedStage.loadStageFields")(
 );
 
 /**
- * Refuses a variable that `package.json`'s `rigging.s3Credentials` declares and the stage's fields
+ * Refuses a variable that `package.json`'s `rigging.s3Grants` declares and the stage's fields
  * or `file` also hold: rigging mints its value, so neither may set it.
  */
-const requireNoS3CredentialClash = Effect.fn(
-  "DeployedStage.requireNoS3CredentialClash",
-)(function* (
-  fields: StageFields,
-  file: Record.ReadonlyRecord<string, string>,
-  source: string,
-) {
-  const clashing = Record.keys(app().s3Credentials).filter(
-    (name) => Record.has(fields.fields, name) || Record.has(file, name),
-  );
-  if (clashing.length > 0)
-    return yield* new StageError({
-      message: `${source} or ${STAGE_ENV_MODULE} holds ${clashing.join(", ")}, which package.json's rigging.s3Credentials declares; rigging mints its value, so remove it from them`,
-    });
-});
+const requireNoS3GrantClash = Effect.fn("DeployedStage.requireNoS3GrantClash")(
+  function* (
+    fields: StageFields,
+    file: Record.ReadonlyRecord<string, string>,
+    source: string,
+  ) {
+    const clashing = Record.keys(app().s3Grants).filter(
+      (name) => Record.has(fields.fields, name) || Record.has(file, name),
+    );
+    if (clashing.length > 0)
+      return yield* new StageError({
+        message: `${source} or ${STAGE_ENV_MODULE} holds ${clashing.join(", ")}, which package.json's rigging.s3Grants declares; rigging mints its value, so remove it from them`,
+      });
+  },
+);
 
 const readStageFile = Effect.fn("DeployedStage.readStageFile")(function* (
   stage: Deployed,
@@ -176,7 +176,7 @@ const readStageFile = Effect.fn("DeployedStage.readStageFile")(function* (
       ),
     );
   const file = parseDotenv(text);
-  yield* requireNoS3CredentialClash(fields, file, name);
+  yield* requireNoS3GrantClash(fields, file, name);
   return yield* stageVariables(fields, file, name);
 });
 
@@ -560,10 +560,10 @@ export const up = Effect.fn("DeployedStage.up")(function* (
   const variables = yield* readStageFile(stage);
   const names = variables.map(({ name }) => name).join(", ");
   yield* Console.log(`${stage}: .env.${stage} holds ${names}`);
-  const credentials = stageS3Credentials(app().s3Credentials, stage);
-  if (credentials.length > 0)
+  const grants = stageS3Grants(app().s3Grants, stage);
+  if (grants.length > 0)
     yield* Console.log(
-      `${stage}: rigging mints S3 credentials ${credentials.map(({ variable, access, bucketName }) => `${variable} (${access} on ${bucketName})`).join(", ")}`,
+      `${stage}: rigging mints S3 credentials ${grants.map(({ variable, access, bucketName }) => `${variable} (${access} on ${bucketName})`).join(", ")}`,
     );
   if (!options.dryRun && stage === "production" && !options.confirmed)
     return yield* new StageError({
@@ -629,18 +629,18 @@ const S3CredentialsSecret = Schema.fromJsonString(
 
 /**
  * The stage's S3 credentials in `values`, each with its value and the secret access key inside it.
- * Each one `package.json`'s `rigging.s3Credentials` declares for `stage` must be there, as `up`
+ * Each variable `package.json`'s `rigging.s3Grants` declares for `stage` must be there, as `up`
  * writes it.
  */
 const s3CredentialVariables = Effect.fn("DeployedStage.s3CredentialVariables")(
   function* (stage: Deployed, values: Record.ReadonlyRecord<string, string>) {
-    const names = stageS3Credentials(app().s3Credentials, stage).map(
+    const names = stageS3Grants(app().s3Grants, stage).map(
       ({ variable }) => variable,
     );
     const missing = names.filter((name) => !values[name]);
     if (missing.length > 0)
       return yield* new StageError({
-        message: `${STAGE_ENV} lacks ${missing.join(", ")}, which package.json's rigging.s3Credentials declares for ${stage}; run vp run stage up ${stage}`,
+        message: `${STAGE_ENV} lacks ${missing.join(", ")}, which package.json's rigging.s3Grants declares for ${stage}; run vp run stage up ${stage}`,
       });
     return yield* Effect.forEach(names, (name) => {
       const value = values[name] ?? "";
@@ -659,7 +659,7 @@ const s3CredentialVariables = Effect.fn("DeployedStage.s3CredentialVariables")(
 
 /**
  * The CI entry point: deploys `stage` with the dotenv in {@link STAGE_ENV}: the Cloudflare
- * credentials, the S3 credentials `package.json`'s `rigging.s3Credentials` declares, then the
+ * credentials, the S3 credentials minted for `package.json`'s `rigging.s3Grants`, then the
  * app's fields, validated against {@link STAGE_ENV_MODULE}. Before anything else prints, it masks
  * the API token, each S3 credential and its secret access key, and each secret field's value in
  * the log; plain fields and the account id stay readable. The guard admits it only in GitHub
@@ -688,11 +688,11 @@ export const deploy = Effect.fn("DeployedStage.deploy")(function* (
       ].join(" and ")}, the Cloudflare credentials alchemy deploys with`,
     });
   const fields = yield* loadStageFields();
-  yield* requireNoS3CredentialClash(fields, {}, STAGE_ENV);
+  yield* requireNoS3GrantClash(fields, {}, STAGE_ENV);
   const s3Credentials = yield* s3CredentialVariables(stage, values);
   const variables = yield* stageVariables(
     fields,
-    Record.filter(values, (_, name) => !Record.has(app().s3Credentials, name)),
+    Record.filter(values, (_, name) => !Record.has(app().s3Grants, name)),
     STAGE_ENV,
   );
   yield* Console.log(
@@ -779,10 +779,10 @@ const describeRun = ({ databaseId, headSha, status, conclusion }: DeployRun) =>
 const s3CredentialPlaceholders = Effect.fn(
   "DeployedStage.s3CredentialPlaceholders",
 )(function* (stage: Deployed) {
-  const credentials = stageS3Credentials(app().s3Credentials, stage);
-  if (credentials.length === 0) return {};
+  const grants = stageS3Grants(app().s3Grants, stage);
+  if (grants.length === 0) return {};
   const account = yield* accountId;
-  return Record.fromIterableWith(credentials, ({ variable, bucketName }) => [
+  return Record.fromIterableWith(grants, ({ variable, bucketName }) => [
     variable,
     s3CredentialsValue(account, bucketName, {
       id: "rigging-check",

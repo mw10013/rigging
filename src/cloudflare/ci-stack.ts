@@ -4,7 +4,7 @@
  * `<app>-ci`, so an app holds no stack file for it. Per stage it holds:
  *
  * - an account-owned API token, `rigging <app> <stage>`, with {@link DEPLOY_TOKEN_GRANTS};
- * - for each of the app's `rigging.s3Credentials` with a bucket on the stage, an account-owned API
+ * - for each of the app's `rigging.s3Grants` with a bucket on the stage, an account-owned API
  *   token, `rigging <app> <stage> <VARIABLE>`, that holds only that bucket's object permissions;
  * - the repository secret {@link secretOf}, the dotenv `rigging stage deploy` reads: the stage's
  *   values from `RIGGING_STAGE_ENV` with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and each
@@ -36,10 +36,10 @@ import {
 } from "./deployed-stack.ts";
 import { parseDotenv, serializeDotenv } from "./dotenv.ts";
 import {
-  s3CredentialPolicies,
   s3CredentialsValue,
   s3CredentialTokenOf,
-  stageS3Credentials,
+  s3GrantPolicies,
+  stageS3Grants,
 } from "./s3-credentials.ts";
 import { Deployed } from "./stage.ts";
 import { deployTokenOf, secretOf } from "./workflow.ts";
@@ -167,21 +167,18 @@ export default Alchemy.Stack(
       policies: yield* Effect.fromResult(deployTokenPolicies(accountId)),
     });
     const credentials = yield* Effect.forEach(
-      stageS3Credentials(app().s3Credentials, stage),
-      (credential) =>
-        Cloudflare.ApiToken.AccountApiToken(
-          `S3Credentials_${credential.variable}`,
-          {
-            name: s3CredentialTokenOf(app().name, stage, credential.variable),
-            accountId,
-            policies: s3CredentialPolicies(accountId, credential),
-          },
-        ).pipe(
+      stageS3Grants(app().s3Grants, stage),
+      (grant) =>
+        Cloudflare.ApiToken.AccountApiToken(`S3Credentials_${grant.variable}`, {
+          name: s3CredentialTokenOf(app().name, stage, grant.variable),
+          accountId,
+          policies: s3GrantPolicies(accountId, grant),
+        }).pipe(
           Effect.map((credentialToken) =>
             Output.all(credentialToken.tokenId, credentialToken.value).pipe(
               Output.map(([id, value]): readonly [string, string] => [
-                credential.variable,
-                s3CredentialsValue(accountId, credential.bucketName, {
+                grant.variable,
+                s3CredentialsValue(accountId, grant.bucketName, {
                   id,
                   value: Redacted.value(value),
                 }),
