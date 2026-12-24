@@ -338,3 +338,48 @@ describe("all", () => {
     ]);
   });
 });
+
+describe("versioned", () => {
+  it("splits at the last @ after the first character", () => {
+    expect(Refs.versioned("@scope/pkg")).toEqual(Option.none());
+    expect(Refs.versioned("effect")).toEqual(Option.none());
+    expect(Refs.versioned("@scope/pkg@0.7.34")).toEqual(
+      Option.some({ name: "@scope/pkg", version: "0.7.34" }),
+    );
+    expect(Refs.versioned("pkg@latest")).toEqual(
+      Option.some({ name: "pkg", version: "latest" }),
+    );
+    expect(Refs.versioned("pkg@")).toEqual(
+      Option.some({ name: "pkg", version: "" }),
+    );
+  });
+});
+
+describe("npmName", () => {
+  it("takes a package the lock holds at several versions by its name", () => {
+    expect(Refs.npmName(context, "@effect/platform")).toEqual({
+      _tag: "Npm",
+      name: "@effect/platform",
+      locked: Option.none(),
+    });
+  });
+
+  it("stays ambiguous across different names", () => {
+    expect(Refs.npmName(context, "tool")).toMatchObject({
+      _tag: "Ambiguous",
+    });
+  });
+
+  it("notes the lock's version, and takes a missing name as given", () => {
+    expect(Refs.npmName(context, "platform-node")).toEqual({
+      _tag: "Npm",
+      name: "@effect/platform-node",
+      locked: Option.some("4.2.1"),
+    });
+    expect(Refs.npmName(context, "nope")).toEqual({
+      _tag: "Npm",
+      name: "nope",
+      locked: Option.none(),
+    });
+  });
+});

@@ -31,6 +31,8 @@ export type Ref =
       readonly package: PnpmLock.Package;
     }
   | { readonly _tag: "NpmGlobal"; readonly package: PnpmLock.Package }
+  /** An npm package at a version named on the command line, which the project need not use. */
+  | { readonly _tag: "Release"; readonly package: PnpmLock.Package }
   | {
       readonly _tag: "Bundled";
       readonly package: PnpmLock.Package;
@@ -94,6 +96,7 @@ export const nameOf = (ref: Ref) =>
   Match.valueTags(ref, {
     Lock: ({ name }) => name,
     NpmGlobal: ({ package: target }) => target.name,
+    Release: ({ package: target }) => target.name,
     Bundled: ({ package: target }) => target.name,
     Repo: ({ repo }) => repo,
     Command: ({ name }) => name,
@@ -322,3 +325,62 @@ export const all = (context: Context): readonly Ref[] => [
   })),
   ...context.cachedRepos.map((repo): Ref => ({ _tag: "Repo", repo })),
 ];
+
+export interface Versioned {
+  readonly name: string;
+  readonly version: string;
+}
+
+/** `name@version` or `name@dist-tag`; a leading `@` starts a scope, not a version. */
+export const versioned = (argument: string): Option.Option<Versioned> => {
+  const at = argument.lastIndexOf("@");
+  return at > 0
+    ? Option.some({
+        name: argument.slice(0, at),
+        version: argument.slice(at + 1),
+      })
+    : Option.none();
+};
+
+export type NpmName =
+  | {
+      readonly _tag: "Npm";
+      readonly name: string;
+      readonly locked: Option.Option<string>;
+    }
+  | { readonly _tag: "NotNpm"; readonly ref: Ref }
+  | {
+      readonly _tag: "Ambiguous";
+      readonly name: string;
+      readonly candidates: readonly Candidate[];
+    };
+
+const npm = (
+  name: string,
+  locked: Option.Option<string> = Option.none(),
+): NpmName => ({ _tag: "Npm", name, locked });
+
+/** The npm package a name means, resolved as `resolve` does; a name nothing matches is taken as given. */
+export const npmName = (context: Context, name: string): NpmName =>
+  Match.valueTags(resolve(context, name), {
+    Found: ({ ref }) =>
+      Match.valueTags(ref, {
+        Lock: ({ package: target }) =>
+          npm(target.name, Option.some(target.version)),
+        Bundled: ({ package: target }) =>
+          npm(target.name, Option.some(target.version)),
+        NpmGlobal: ({ package: target }) => npm(target.name),
+        Release: ({ package: target }) => npm(target.name),
+        Repo: (): NpmName => ({ _tag: "NotNpm", ref }),
+        Command: (): NpmName => ({ _tag: "NotNpm", ref }),
+        Tag: (): NpmName => ({ _tag: "NotNpm", ref }),
+      }),
+    Ambiguous: (ambiguous): NpmName => {
+      const [first, ...rest] = ambiguous.candidates;
+      return first !== undefined &&
+        rest.every((candidate) => candidate.name === first.name)
+        ? npm(first.name)
+        : ambiguous;
+    },
+    Missing: () => npm(name),
+  });
