@@ -34,17 +34,14 @@ const VERSION_TOKEN = /\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?/u;
 export const versionToken = (output: string): Option.Option<string> =>
   Option.fromNullishOr(VERSION_TOKEN.exec(output)?.[0]);
 
-export const tagsFromTemplate = (template: string, version: string) => [
-  template.replaceAll("{version}", version),
-];
+export const tagFromTemplate = (template: string, version: string) =>
+  template.replaceAll("{version}", version);
 
 export const packageTags = (name: string, version: string) => [
   `${name}@${version}`,
   `v${version}`,
   version,
 ];
-
-export const toolTags = (version: string) => [`v${version}`, version];
 
 export const commitOfTag = (
   lsRemote: string,

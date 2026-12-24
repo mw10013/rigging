@@ -21,8 +21,7 @@ import {
   Repo,
   repoOf,
   type Source,
-  tagsFromTemplate,
-  toolTags,
+  tagFromTemplate,
   versionToken,
 } from "./source.ts";
 
@@ -334,7 +333,7 @@ export const manifestOf = Effect.fn("Cache.manifestOf")(function* (
   );
 });
 
-const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+export const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
 
 /** An exact version as given; anything else is a dist-tag, asked of npm each time, since tags move. */
 export const release = Effect.fn("Cache.release")(function* (
@@ -379,7 +378,7 @@ const npmSource = Effect.fn("Cache.npmSource")(function* (
     repo,
     override.tag === undefined
       ? packageTags(target.name, target.version)
-      : tagsFromTemplate(override.tag, target.version),
+      : [tagFromTemplate(override.tag, target.version)],
   );
   const entry = yield* ensureEntry(cache, { repo, commit });
   const hint = override.directory ?? declared?.directory;
@@ -501,13 +500,9 @@ const sourceOf = (path: Path.Path, cache: string, ref: Ref) =>
           version,
           command.repo,
           Option.none(),
-          tagCommit(
-            command.repo,
-            Option.match(command.tag, {
-              onNone: () => toolTags(version),
-              onSome: (template) => tagsFromTemplate(template, version),
-            }),
-          ),
+          tagCommit(command.repo, [
+            tagFromTemplate(command.tagTemplate, version),
+          ]),
         ),
       ),
     Tag: ({ repo, tag }) => tagSource(cache, repo, tag),
