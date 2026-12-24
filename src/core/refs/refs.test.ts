@@ -133,7 +133,7 @@ describe("resolve", () => {
     expect(Refs.resolve(context, "nope")).toEqual({
       _tag: "Missing",
       name: "nope",
-      available: ["@scope-b/tool", "cf", "effect", "t3code", "vitest"],
+      available: ["@scope-b/tool", "blood", "cf", "effect", "t3code", "vitest"],
     });
   });
 

@@ -2,16 +2,25 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 
 import * as PnpmLock from "./pnpm-lock.ts";
-import { Repo } from "./source.ts";
+import { Repo, tagFromTemplate } from "./source.ts";
 
 interface Global {
   readonly repo: string;
   readonly command: readonly [string, ...string[]];
-  readonly tag?: string;
+  readonly tagTemplate: string;
 }
 
 export const GLOBALS: Readonly<Record<string, Global>> = {
-  t3code: { repo: "pingdotgg/t3code", command: ["t3", "--version"] },
+  blood: {
+    repo: "anomalyco/blood",
+    command: ["blood", "--version"],
+    tagTemplate: "v{version}",
+  },
+  t3code: {
+    repo: "pingdotgg/t3code",
+    command: ["t3", "--version"],
+    tagTemplate: "v{version}",
+  },
 };
 
 export interface Override {
@@ -44,7 +53,7 @@ export type Ref =
       readonly name: string;
       readonly repo: Repo;
       readonly command: readonly [string, ...string[]];
-      readonly tag: Option.Option<string>;
+      readonly tagTemplate: string;
     }
   | {
       readonly _tag: "Tag";
@@ -131,8 +140,18 @@ const globalRef = (name: string): Option.Option<Ref> =>
     name,
     repo: Repo.make(global.repo),
     command: global.command,
-    tag: Option.fromNullishOr(global.tag),
+    tagTemplate: global.tagTemplate,
   }));
+
+export const toolAt = (
+  { name, repo, tagTemplate }: Extract<Ref, { readonly _tag: "Command" }>,
+  version: string,
+): Ref => ({
+  _tag: "Tag",
+  name,
+  repo,
+  tag: tagFromTemplate(tagTemplate, version),
+});
 
 const found = (
   ref: Ref,

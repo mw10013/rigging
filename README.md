@@ -26,7 +26,7 @@ rigging stage up|check|wait <stage>           # Cloudflare: GitHub Actions deplo
 rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stage down
 rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
 rigging refs path <name>                      # the source folder of a dependency or tool, at the version in use
-rigging refs path <name>@<version>            # an npm package at another version or dist-tag, before upgrading
+rigging refs path <name>@<version>            # an npm package or a global tool at another version, before upgrading
 rigging refs list                             # every ref, its version and whether it is cached
 rigging refs purge                            # delete cached copies unused for 30 days
 rigging refs forget <name>                    # delete what the cache holds for a ref
@@ -191,6 +191,7 @@ project, or pass `-p <dir>`.
 vp exec rigging refs path effect                     # prints the absolute path of the effect source
 vp exec rigging refs path platform-node              # @effect/platform-node, by the name after the slash
 vp exec rigging refs path effect@latest              # Effect's latest release, whatever the lock holds
+vp exec rigging refs path blood@0.0.21               # a global tool at a version that need not be installed
 vp exec rigging refs path UsefulSoftwareCo/executor  # a GitHub repository at its default branch
 vp exec rigging refs path executor                   # the same repository, once cached
 vp exec rigging refs list                            # every ref: name, version, origin, path or not downloaded
@@ -234,11 +235,14 @@ since GitHub allows only 10 searches a minute without one.
 A `<name>@<version>` or `<name>@<dist-tag>` input, such as `effect@4.3.0` or
 `@astryxdesign/core@latest`, names an npm release the project need not use, so an agent can read
 it before upgrading without touching `package.json` or the lock. The name resolves as above, so
-`core@0.7.34` finds `@astryxdesign/core`, and a name nothing matches is taken as an npm name. A
-version applies only to npm packages. `path` notes the choice on stderr:
+`core@0.7.34` finds `@astryxdesign/core`, and a name nothing matches is taken as an npm name.
+`path` notes the choice on stderr:
 `@astryxdesign/core 0.7.34 (latest; lock has 0.7.19)`. An exact version needs no network once
 cached; a dist-tag asks npm each time, since tags move. A release shares its cache entry and copy
 with the same version from a lock, so after the upgrade `path <name>` gives the same folder.
+
+A global tool takes `<name>@<version>` too, such as `blood@0.0.21`, and the tool need not be
+installed. It takes no dist-tag, so `blood@latest` fails.
 
 An `<owner>/<repo>` input names a GitHub repository at its default branch. GitHub gives its
 canonical name, so case variants and renamed repositories share one copy. It is checked against
@@ -248,13 +252,17 @@ A package's source comes from GitHub. The `repository` field of its npm manifest
 repository and the package's folder in it. The commit is the first tag that exists of
 `<name>@<version>`, `v<version>` and `<version>`. Only GitHub repositories are supported.
 
-The global table holds one ref:
+The global table holds two refs:
 
-| Name     | Repository         | Version                   |
-| -------- | ------------------ | ------------------------- |
-| `t3code` | `pingdotgg/t3code` | the tag of `t3 --version` |
+| Name     | Repository         | Version                      |
+| -------- | ------------------ | ---------------------------- |
+| `blood`  | `anomalyco/blood`  | the tag of `blood --version` |
+| `t3code` | `pingdotgg/t3code` | the tag of `t3 --version`    |
 
-A tool ref follows the version its command prints.
+A tool ref follows the version its command prints in the folder you run `rigging` from; `-p` does
+not change that folder. In a project that pins Blood with `toolchain`, `blood --version` prints the
+pinned version only when it is installed, and the default version otherwise. `blood@<version>`
+gives the pinned source either way.
 
 The cache lives in `$XDG_CACHE_HOME/rigging/refs/v1` (default `~/.cache/rigging/refs/v1`) and
 every project shares it. Each copy is `<owner>/<repo>@<commit>/`, the full tree at that commit.

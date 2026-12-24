@@ -91,10 +91,20 @@ const release = Effect.fnUntraced(function* (
   const named = Refs.npmName(context, name);
   if (named._tag === "Ambiguous")
     return yield* ambiguous(name, named.candidates);
-  if (named._tag === "NotNpm")
-    return yield* fail(
-      `${Refs.nameOf(named.ref)} is not an npm package; a version applies only to npm packages`,
-    );
+  if (named._tag === "NotNpm") {
+    if (named.ref._tag !== "Command")
+      return yield* fail(
+        `${Refs.nameOf(named.ref)} is not an npm package or a global tool; a version applies only to those`,
+      );
+    if (!Cache.EXACT_VERSION.test(version))
+      return yield* fail(
+        `${name}@${version} is not an exact version, such as ${name}@1.2.3; a dist-tag applies only to npm packages`,
+      );
+    return {
+      ref: Refs.toolAt(named.ref, version),
+      line: `${name} ${version}`,
+    };
+  }
   const target = yield* Cache.release(named.name, version).pipe(userError);
   const notes = [
     ...(target.version === version ? [] : [version]),
@@ -153,7 +163,7 @@ const path = Command.make(
   {
     name: Argument.String("name").pipe(
       Argument.withDescription(
-        "A package name from the project's lock, a global tool, a GitHub <owner>/<repo>, a cached repository's name, or the part of a scoped name after the slash. An npm package takes @<version> or @<dist-tag> to pick a release the project need not use",
+        "A package name from the project's lock, a global tool, a GitHub <owner>/<repo>, a cached repository's name, or the part of a scoped name after the slash. An npm package takes @<version> or @<dist-tag> to pick a release the project need not use; a global tool takes @<version>",
       ),
     ),
     project,
@@ -186,7 +196,7 @@ const path = Command.make(
 ).pipe(
   Command.withShortDescription("Print the path of a ref's source"),
   Command.withDescription(
-    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. Next a repository at a tag that the project's package.json declares under rigging.refs. A tool resolves from the global table or vp's global npm installs. A GitHub <owner>/<repo> resolves to its default branch, checked daily; once cached, its name alone resolves too. When nothing matches, path lists the GitHub repositories with that name and downloads nothing. With <name>@<version> or <name>@<dist-tag> (such as latest), path gives that npm release instead of the lock's, even for a package the project lacks, and prints on stderr the version it chose and the lock's. It leaves package.json and the lock alone, so an agent can read a release before upgrading to it.",
+    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. Next a repository at a tag that the project's package.json declares under rigging.refs. A tool resolves from the global table or vp's global npm installs. A GitHub <owner>/<repo> resolves to its default branch, checked daily; once cached, its name alone resolves too. When nothing matches, path lists the GitHub repositories with that name and downloads nothing. With <name>@<version> or <name>@<dist-tag> (such as latest), path gives that npm release instead of the lock's, even for a package the project lacks, and prints on stderr the version it chose and the lock's. A global tool takes <name>@<version> too, installed or not, but no dist-tag. It leaves package.json and the lock alone, so an agent can read a release before upgrading to it.",
   ),
   Command.withExamples([
     {
@@ -201,6 +211,11 @@ const path = Command.make(
       command: "vp exec rigging refs path effect@latest",
       description:
         "Print the folder of Effect's latest release, to compare with the version in use before upgrading",
+    },
+    {
+      command: "vp exec rigging refs path blood@0.0.21",
+      description:
+        "Print the folder of a global tool's source at a version that need not be installed",
     },
     {
       command: "vp exec rigging refs path cloudflare/cloudflare-docs",
@@ -305,7 +320,7 @@ const forget = Command.make(
   {
     name: Argument.String("name").pipe(
       Argument.withDescription(
-        "A name `path` takes: a package, a package at @<version> or @<dist-tag>, a global tool, a project ref, a cached repository or its <owner>/<repo>",
+        "A name `path` takes: a package, a package at @<version> or @<dist-tag>, a global tool or one at @<version>, a project ref, a cached repository or its <owner>/<repo>",
       ),
     ),
     project,

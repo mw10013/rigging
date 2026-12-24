@@ -934,13 +934,13 @@ describe("rigging refs path with a version", () => {
   );
 
   it(
-    "fails for a version of a ref that is not an npm package, or no version after the @",
+    "fails for a version of a project ref, or no version after the @",
     () => {
       declare({ refs: { mail: { repo: "a/mail", tag: "1.0" } } });
       const tagged = rigging(project(), "path", "mail@2.0");
       expect(tagged.code).not.toBe(0);
       expect(tagged.stderr).toContain(
-        "mail is not an npm package; a version applies only to npm packages",
+        "mail is not an npm package or a global tool; a version applies only to those",
       );
 
       const empty = rigging(project(), "path", "effect@");
@@ -974,6 +974,66 @@ describe("rigging refs path with a version", () => {
       expect(fs.existsSync(cacheOf("index", "npm", "effect@4.2.1.json"))).toBe(
         true,
       );
+    },
+    TIMEOUT,
+  );
+
+  const blood = () => {
+    const bin = path.join(scratch, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(
+      path.join(bin, "blood"),
+      '#!/bin/sh\necho "blood 0.0.22 (#609f4152, store vintage #97d9c993)"\n',
+      { mode: 0o755 },
+    );
+    const copies = releases("anomalyco/blood", ["v0.0.21", "v0.0.22"]);
+    return {
+      previous: copies["v0.0.21"] ?? "",
+      installed: copies["v0.0.22"] ?? "",
+      env: { ...env({}), PATH: `${bin}:${process.env.PATH ?? ""}` },
+    };
+  };
+
+  it(
+    "gives a global tool at the installed version, or at the requested one",
+    () => {
+      const { previous, installed, env } = blood();
+      expect(run(project(), ["path", "blood"], env).stdout).toBe(
+        `${installed}\n`,
+      );
+      const older = run(project(), ["path", "blood@0.0.21"], env);
+      expect(older.stderr).toBe("blood 0.0.21\n");
+      expect(older.stdout).toBe(`${previous}\n`);
+
+      const forgotten = run(project(), ["forget", "blood@0.0.21"], env);
+      expect(forgotten.stdout.trim().split("\n").toSorted()).toEqual(
+        [cacheOf("index", "tag", "anomalyco", "blood@v0.0.21.json"), previous]
+          .map((file) => `removed ${file}`)
+          .toSorted(),
+      );
+      expect(run(project(), ["list"], env).stdout).toMatch(
+        new RegExp(`^blood\\s+0\\.0\\.22\\s+global\\s+${installed}$`, "mu"),
+      );
+      expect(requested()).toEqual([]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "fails for a global tool at a dist-tag or at a version without a tag",
+    () => {
+      const { env } = blood();
+      const latest = run(project(), ["path", "blood@latest"], env);
+      expect(latest.code).not.toBe(0);
+      expect(latest.stdout).toBe("");
+      expect(latest.stderr).toContain(
+        "blood@latest is not an exact version, such as blood@1.2.3; a dist-tag applies only to npm packages",
+      );
+
+      const absent = run(project(), ["path", "blood@9.9.9"], env);
+      expect(absent.code).not.toBe(0);
+      expect(absent.stdout).toBe("");
+      expect(absent.stderr).toContain("anomalyco/blood has no tag v9.9.9");
     },
     TIMEOUT,
   );
