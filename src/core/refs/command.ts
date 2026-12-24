@@ -82,6 +82,33 @@ const show = Effect.fnUntraced(function* (
   yield* Console.log(located);
 });
 
+const release = Effect.fnUntraced(function* (
+  context: Refs.Context,
+  { name, version }: Refs.Versioned,
+) {
+  if (version === "")
+    return yield* fail(`${name}@ needs a version or a dist-tag after the @`);
+  const named = Refs.npmName(context, name);
+  if (named._tag === "Ambiguous")
+    return yield* ambiguous(name, named.candidates);
+  if (named._tag === "NotNpm")
+    return yield* fail(
+      `${Refs.nameOf(named.ref)} is not an npm package; a version applies only to npm packages`,
+    );
+  const target = yield* Cache.release(named.name, version).pipe(userError);
+  const notes = [
+    ...(target.version === version ? [] : [version]),
+    ...Option.toArray(
+      Option.map(named.locked, (locked) => `lock has ${locked}`),
+    ),
+  ];
+  const ref: Refs.Ref = { _tag: "Release", package: target };
+  return {
+    ref,
+    line: `${target.name} ${target.version}${notes.length === 0 ? "" : ` (${notes.join("; ")})`}`,
+  };
+});
+
 const SEARCH_EXACT = 10;
 const SEARCH_CLOSEST = 5;
 
@@ -126,7 +153,7 @@ const path = Command.make(
   {
     name: Argument.String("name").pipe(
       Argument.withDescription(
-        "A package name from the project's lock, a global tool, a GitHub <owner>/<repo>, a cached repository's name, or the part of a scoped name after the slash",
+        "A package name from the project's lock, a global tool, a GitHub <owner>/<repo>, a cached repository's name, or the part of a scoped name after the slash. An npm package takes @<version> or @<dist-tag> to pick a release the project need not use",
       ),
     ),
     project,
@@ -141,6 +168,15 @@ const path = Command.make(
         : yield* GitHub.canonical(slug.value).pipe(userError);
       return yield* show({ _tag: "Repo", repo }, []);
     }
+    const requested = Refs.versioned(name);
+    if (Option.isSome(requested)) {
+      const { ref, line } = yield* release(context, requested.value);
+      const located = yield* Cache.materialize(yield* Cache.root, ref).pipe(
+        userError,
+      );
+      yield* Console.error(line);
+      return yield* Console.log(located);
+    }
     yield* Match.valueTags(Refs.resolve(context, name), {
       Found: ({ ref, others }) => show(ref, others),
       Ambiguous: ({ candidates }) => ambiguous(name, candidates),
@@ -150,7 +186,7 @@ const path = Command.make(
 ).pipe(
   Command.withShortDescription("Print the path of a ref's source"),
   Command.withDescription(
-    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. Next a repository at a tag that the project's package.json declares under rigging.refs. A tool resolves from the global table or vp's global npm installs. A GitHub <owner>/<repo> resolves to its default branch, checked daily; once cached, its name alone resolves too. When nothing matches, path lists the GitHub repositories with that name and downloads nothing.",
+    "Resolve the name to the exact version the project uses, download that source into the shared cache if it is not there yet, and print its absolute path. A package resolves from the project's pnpm-lock.yaml: the workspace package's direct dependency first, then a version a direct dependency's bundledVersions names (an alias such as vite resolves this way too), then the lock's one version of a transitive package. Next a repository at a tag that the project's package.json declares under rigging.refs. A tool resolves from the global table or vp's global npm installs. A GitHub <owner>/<repo> resolves to its default branch, checked daily; once cached, its name alone resolves too. When nothing matches, path lists the GitHub repositories with that name and downloads nothing. With <name>@<version> or <name>@<dist-tag> (such as latest), path gives that npm release instead of the lock's, even for a package the project lacks, and prints on stderr the version it chose and the lock's. It leaves package.json and the lock alone, so an agent can read a release before upgrading to it.",
   ),
   Command.withExamples([
     {
@@ -160,6 +196,11 @@ const path = Command.make(
     {
       command: "vp exec rigging refs path platform-node",
       description: "Resolve @effect/platform-node by its unscoped name",
+    },
+    {
+      command: "vp exec rigging refs path effect@latest",
+      description:
+        "Print the folder of Effect's latest release, to compare with the version in use before upgrading",
     },
     {
       command: "vp exec rigging refs path cloudflare/cloudflare-docs",
@@ -173,6 +214,7 @@ const origin = (ref: Refs.Ref) =>
   Match.valueTags(ref, {
     Lock: () => "lock",
     NpmGlobal: () => "global npm",
+    Release: () => "requested",
     Bundled: (bundled) => `bundled in ${bundlerOf(bundled)}`,
     Repo: () => "cached",
     Command: () => "global",
@@ -263,7 +305,7 @@ const forget = Command.make(
   {
     name: Argument.String("name").pipe(
       Argument.withDescription(
-        "A name `path` takes: a package, a global tool, a project ref, a cached repository or its <owner>/<repo>",
+        "A name `path` takes: a package, a package at @<version> or @<dist-tag>, a global tool, a project ref, a cached repository or its <owner>/<repo>",
       ),
     ),
     project,
@@ -271,6 +313,7 @@ const forget = Command.make(
   Effect.fn("Refs.forget")(function* ({ name, project }) {
     const context = yield* Context.load(project).pipe(userError);
     const slug = Repo.makeOption(name);
+    const requested = Refs.versioned(name);
     const ref: Refs.Ref = Option.isSome(slug)
       ? {
           _tag: "Repo",
@@ -279,12 +322,14 @@ const forget = Command.make(
             () => slug.value,
           ),
         }
-      : yield* Match.valueTags(Refs.resolve(context, name), {
-          Found: ({ ref }) => Effect.succeed(ref),
-          Ambiguous: ({ candidates }) => ambiguous(name, candidates),
-          Missing: ({ available }) =>
-            fail(`no ref named ${name}; available: ${available.join(", ")}`),
-        });
+      : Option.isSome(requested)
+        ? (yield* release(context, requested.value)).ref
+        : yield* Match.valueTags(Refs.resolve(context, name), {
+            Found: ({ ref }) => Effect.succeed(ref),
+            Ambiguous: ({ candidates }) => ambiguous(name, candidates),
+            Missing: ({ available }) =>
+              fail(`no ref named ${name}; available: ${available.join(", ")}`),
+          });
     yield* report(
       yield* Cache.forget(yield* Cache.root, ref).pipe(userError),
       `nothing cached for ${name}`,
@@ -293,12 +338,17 @@ const forget = Command.make(
 ).pipe(
   Command.withShortDescription("Delete what the cache holds for a ref"),
   Command.withDescription(
-    "Resolve the name as `path` does, without asking GitHub, then delete its cache entry and the copy it names, and print each path removed. The next `path` resolves and downloads it again. A forgotten repository's name no longer resolves until `path <owner>/<repo>` fetches it again. Packages released together share one copy, so forgetting one removes the others' copy too.",
+    "Resolve the name as `path` does, without asking GitHub (a dist-tag still asks npm for its version), then delete its cache entry and the copy it names, and print each path removed. The next `path` resolves and downloads it again. A forgotten repository's name no longer resolves until `path <owner>/<repo>` fetches it again. Packages released together share one copy, so forgetting one removes the others' copy too.",
   ),
   Command.withExamples([
     {
       command: "vp exec rigging refs forget executor",
       description: "Forget a cached repository and delete its copy",
+    },
+    {
+      command: "vp exec rigging refs forget effect@4.3.0",
+      description:
+        "Forget the Effect 4.3.0 copy read before an upgrade, keeping the lock's",
     },
   ]),
 );

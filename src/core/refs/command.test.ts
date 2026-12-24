@@ -781,3 +781,200 @@ describe("rigging refs purge and forget", () => {
     TIMEOUT,
   );
 });
+
+describe("rigging refs path with a version", () => {
+  const REGISTRY = "https://registry.npmjs.org";
+  const project = () => path.join(scratch, "project");
+  const cacheOf = (...parts: string[]) =>
+    path.join(scratch, "cache", "rigging", "refs", "v1", ...parts);
+  const releases = (repo: string, tags: readonly string[]) => {
+    const remote = path.join(scratch, "remotes", `${repo}.git`);
+    fs.mkdirSync(remote, { recursive: true });
+    git(remote, "init", "-q");
+    return Object.fromEntries(
+      tags.map((tag) => {
+        git(remote, "commit", "-q", "--allow-empty", "-m", tag);
+        git(remote, "tag", tag);
+        const copy = cacheOf(`${repo}@${git(remote, "rev-parse", "HEAD")}`);
+        fs.mkdirSync(copy, { recursive: true });
+        return [tag, copy];
+      }),
+    );
+  };
+  const manifest = (version: string, repo: string, directory?: string) => ({
+    status: 200,
+    body: {
+      version,
+      repository: { url: `git+https://github.com/${repo}.git`, directory },
+    },
+  });
+  const env = (routes: Record<string, unknown>) => ({
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://github.com/",
+    GITHUB_ROUTES: JSON.stringify(routes),
+  });
+  const effect = () => {
+    const copies = releases("Effect-TS/effect", [
+      "effect@4.2.1",
+      "effect@4.3.0",
+    ]);
+    const of = (tag: string) =>
+      path.join(copies[tag] ?? "", "packages", "effect");
+    return {
+      lock: of("effect@4.2.1"),
+      next: of("effect@4.3.0"),
+      env: env({
+        [`${REGISTRY}/effect/4.2.1`]: manifest(
+          "4.2.1",
+          "Effect-TS/effect",
+          "packages/effect",
+        ),
+        [`${REGISTRY}/effect/4.3.0`]: manifest(
+          "4.3.0",
+          "Effect-TS/effect",
+          "packages/effect",
+        ),
+        [`${REGISTRY}/effect/latest`]: manifest(
+          "4.3.0",
+          "Effect-TS/effect",
+          "packages/effect",
+        ),
+        [`${REGISTRY}/effect/nope`]: { status: 404, body: {} },
+      }),
+    };
+  };
+
+  it(
+    "gives the requested version, not the lock's, and keeps it when the lock moves there",
+    () => {
+      const { lock, next, env } = effect();
+      const first = run(project(), ["path", "effect@4.3.0"], env);
+      expect(first.stderr).toBe("effect 4.3.0 (lock has 4.2.1)\n");
+      expect(first.stdout).toBe(`${next}\n`);
+      expect(fs.existsSync(cacheOf("index", "npm", "effect@4.2.1.json"))).toBe(
+        false,
+      );
+      expect(requested()).toEqual([`${REGISTRY}/effect/4.3.0`]);
+
+      const again = run(project(), ["path", "effect@4.3.0"], env);
+      expect(again.stdout).toBe(`${next}\n`);
+      expect(requested()).toHaveLength(1);
+
+      fs.writeFileSync(
+        path.join(project(), "pnpm-lock.yaml"),
+        LOCK.replaceAll("4.2.1", "4.3.0"),
+      );
+      install(".", "effect", { name: "effect", version: "4.3.0" });
+      const upgraded = run(project(), ["path", "effect"], env);
+      expect(upgraded.stdout).toBe(`${next}\n`);
+      expect(requested()).toHaveLength(1);
+      expect(next).not.toBe(lock);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "asks npm for a dist-tag's version on every call",
+    () => {
+      const { next, env } = effect();
+      for (const _ of [1, 2]) {
+        const result = run(project(), ["path", "effect@latest"], env);
+        expect(result.stderr).toBe("effect 4.3.0 (latest; lock has 4.2.1)\n");
+        expect(result.stdout).toBe(`${next}\n`);
+      }
+      expect(requested()).toEqual([
+        `${REGISTRY}/effect/latest`,
+        `${REGISTRY}/effect/4.3.0`,
+        `${REGISTRY}/effect/latest`,
+      ]);
+
+      const missing = run(project(), ["path", "effect@nope"], env);
+      expect(missing.code).not.toBe(0);
+      expect(missing.stdout).toBe("");
+      expect(missing.stderr).toContain("npm has no effect@nope");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "keeps the lock for a scoped name and resolves an unscoped one with a version",
+    () => {
+      const copies = releases("a/core", ["v1.0.0", "v2.0.0"]);
+      const routes = env({
+        [`${REGISTRY}/@x/core/1.0.0`]: manifest("1.0.0", "a/core"),
+        [`${REGISTRY}/@x/core/2.0.0`]: manifest("2.0.0", "a/core"),
+      });
+      const locked = run(project(), ["path", "@x/core"], routes);
+      expect(locked.stderr).toBe("");
+      expect(locked.stdout).toBe(`${copies["v1.0.0"]}\n`);
+
+      const next = run(project(), ["path", "core@2.0.0"], routes);
+      expect(next.stderr).toBe("@x/core 2.0.0 (lock has 1.0.0)\n");
+      expect(next.stdout).toBe(`${copies["v2.0.0"]}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "goes to npm for a name the project does not have",
+    () => {
+      const copies = releases("a/left-pad", ["v1.3.0"]);
+      const result = run(
+        project(),
+        ["path", "left-pad@1.3.0"],
+        env({
+          [`${REGISTRY}/left-pad/1.3.0`]: manifest("1.3.0", "a/left-pad"),
+        }),
+      );
+      expect(result.stderr).toBe("left-pad 1.3.0\n");
+      expect(result.stdout).toBe(`${copies["v1.3.0"]}\n`);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "fails for a version of a ref that is not an npm package, or no version after the @",
+    () => {
+      declare({ refs: { mail: { repo: "a/mail", tag: "1.0" } } });
+      const tagged = rigging(project(), "path", "mail@2.0");
+      expect(tagged.code).not.toBe(0);
+      expect(tagged.stderr).toContain(
+        "mail is not an npm package; a version applies only to npm packages",
+      );
+
+      const empty = rigging(project(), "path", "effect@");
+      expect(empty.code).not.toBe(0);
+      expect(empty.stderr).toContain("effect@ needs a version or a dist-tag");
+      expect(requested()).toEqual([]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "forgets only the requested version's entry and copy",
+    () => {
+      const { lock, next, env } = effect();
+      expect(run(project(), ["path", "effect"], env).stdout).toBe(`${lock}\n`);
+      expect(run(project(), ["path", "effect@4.3.0"], env).stdout).toBe(
+        `${next}\n`,
+      );
+
+      const forgotten = run(project(), ["forget", "effect@4.3.0"], env);
+      expect(forgotten.stderr).toBe("");
+      expect(forgotten.stdout.trim().split("\n").toSorted()).toEqual(
+        [
+          cacheOf("index", "npm", "effect@4.3.0.json"),
+          path.dirname(path.dirname(next)),
+        ]
+          .map((file) => `removed ${file}`)
+          .toSorted(),
+      );
+      expect(fs.existsSync(path.dirname(path.dirname(lock)))).toBe(true);
+      expect(fs.existsSync(cacheOf("index", "npm", "effect@4.2.1.json"))).toBe(
+        true,
+      );
+    },
+    TIMEOUT,
+  );
+});

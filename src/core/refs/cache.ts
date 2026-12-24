@@ -67,6 +67,7 @@ const copyOf = (recorded: typeof Recorded.Type): Located =>
   "current" in recorded ? recorded.current : recorded;
 
 const Manifest = Schema.Struct({
+  version: Schema.String,
   bundledVersions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   repository: Schema.optional(
     Schema.Union([
@@ -125,6 +126,7 @@ const indexOf = (path: Path.Path, cache: string, ref: Ref) =>
   Match.valueTags(ref, {
     Lock: ({ package: target }) => npmIndexOf(path, cache, target),
     NpmGlobal: ({ package: target }) => npmIndexOf(path, cache, target),
+    Release: ({ package: target }) => npmIndexOf(path, cache, target),
     Bundled: ({ package: target }) => npmIndexOf(path, cache, target),
     Repo: ({ repo }) => repoIndexOf(path, cache, repo),
     Command: ({ name }) => globalIndexOf(path, cache, name),
@@ -332,6 +334,18 @@ export const manifestOf = Effect.fn("Cache.manifestOf")(function* (
   );
 });
 
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+
+/** An exact version as given; anything else is a dist-tag, asked of npm each time, since tags move. */
+export const release = Effect.fn("Cache.release")(function* (
+  name: string,
+  version: string,
+) {
+  if (EXACT_VERSION.test(version)) return { name, version };
+  const manifest = yield* manifestOf({ name, version });
+  return { name, version: manifest.version };
+});
+
 const npmSource = Effect.fn("Cache.npmSource")(function* (
   cache: string,
   target: PnpmLock.Package,
@@ -468,6 +482,7 @@ const sourceOf = (path: Path.Path, cache: string, ref: Ref) =>
   Match.valueTags(ref, {
     Lock: ({ package: target }) => npmSource(cache, target),
     NpmGlobal: ({ package: target }) => npmSource(cache, target),
+    Release: ({ package: target }) => npmSource(cache, target),
     Bundled: ({ package: target }) => npmSource(cache, target),
     Repo: ({ repo }) =>
       pointedSource(
@@ -731,6 +746,7 @@ export const status = Effect.fnUntraced(function* (cache: string, ref: Ref) {
       ),
     NpmGlobal: ({ package: target }) =>
       npmStatus(cache, target, target.version),
+    Release: ({ package: target }) => npmStatus(cache, target, target.version),
     Bundled: ({ package: target }) => npmStatus(cache, target, target.version),
     Repo: ({ repo }) =>
       Effect.map(

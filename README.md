@@ -26,6 +26,7 @@ rigging stage up|check|wait <stage>           # Cloudflare: GitHub Actions deplo
 rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stage down
 rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
 rigging refs path <name>                      # the source folder of a dependency or tool, at the version in use
+rigging refs path <name>@<version>            # an npm package at another version or dist-tag, before upgrading
 rigging refs list                             # every ref, its version and whether it is cached
 rigging refs purge                            # delete cached copies unused for 30 days
 rigging refs forget <name>                    # delete what the cache holds for a ref
@@ -189,12 +190,14 @@ project, or pass `-p <dir>`.
 ```sh
 vp exec rigging refs path effect                     # prints the absolute path of the effect source
 vp exec rigging refs path platform-node              # @effect/platform-node, by the name after the slash
+vp exec rigging refs path effect@latest              # Effect's latest release, whatever the lock holds
 vp exec rigging refs path UsefulSoftwareCo/executor  # a GitHub repository at its default branch
 vp exec rigging refs path executor                   # the same repository, once cached
 vp exec rigging refs list                            # every ref: name, version, origin, path or not downloaded
 vp exec rigging refs purge                           # delete copies unused for 30 days
 vp exec rigging refs purge --all                     # delete the whole cache
 vp exec rigging refs forget executor                 # delete a ref's cache entry and its copy
+vp exec rigging refs forget effect@4.3.0             # delete only that release's entry and copy
 ```
 
 `path` prints only the path on stdout and downloads the source first if the cache lacks it. It
@@ -227,6 +230,15 @@ Otherwise `path` fails with `no ref named <name>`, lists up to 10 GitHub reposit
 name by stars (or the 5 closest), and downloads nothing. Without GitHub's search it lists the
 available names. GitHub calls use `GH_TOKEN`, `GITHUB_TOKEN` or the `gh` login when there is one,
 since GitHub allows only 10 searches a minute without one.
+
+A `<name>@<version>` or `<name>@<dist-tag>` input, such as `effect@4.3.0` or
+`@astryxdesign/core@latest`, names an npm release the project need not use, so an agent can read
+it before upgrading without touching `package.json` or the lock. The name resolves as above, so
+`core@0.7.34` finds `@astryxdesign/core`, and a name nothing matches is taken as an npm name. A
+version applies only to npm packages. `path` notes the choice on stderr:
+`@astryxdesign/core 0.7.34 (latest; lock has 0.7.19)`. An exact version needs no network once
+cached; a dist-tag asks npm each time, since tags move. A release shares its cache entry and copy
+with the same version from a lock, so after the upgrade `path <name>` gives the same folder.
 
 An `<owner>/<repo>` input names a GitHub repository at its default branch. GitHub gives its
 canonical name, so case variants and renamed repositories share one copy. It is checked against
