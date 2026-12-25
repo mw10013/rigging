@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import { secretOf, workflowText } from "./workflow.ts";
@@ -33,7 +35,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec rigging stage deploy \${{ github.ref_name == 'production' && 'production' || 'staging' }}
         env:
-          RIGGING_STAGE_ENV: \${{ github.ref_name == 'production' && secrets.RIGGING_PRODUCTION || secrets.RIGGING_STAGING }}
+          RIGGING_STAGE_ENV: \${{ github.ref_name == 'production' && secrets.RIGGING_PRODUCTION || github.ref_name == 'main' && secrets.RIGGING_STAGING || '' }}
 `;
 
 describe("workflowText", () => {
@@ -49,6 +51,35 @@ describe("workflowText", () => {
       - "!docs/keep.md"
 ${TAIL}`,
     );
+  });
+});
+
+describe("RIGGING_STAGE_ENV", () => {
+  /** Its operators mean the same in JavaScript, and GitHub reads a missing secret as "". */
+  const stageEnv = (
+    branch: string,
+    { RIGGING_STAGING = "", RIGGING_PRODUCTION = "" },
+  ) => {
+    const { expression = "" } =
+      /RIGGING_STAGE_ENV: \$\{\{(?<expression>.+)\}\}/u.exec(workflowText([]))
+        ?.groups ?? {};
+    return String(
+      runInNewContext(expression, {
+        github: { ref_name: branch },
+        secrets: { RIGGING_STAGING, RIGGING_PRODUCTION },
+      }),
+    );
+  };
+
+  it("is the branch's own secret", () => {
+    const secrets = { RIGGING_STAGING: "s", RIGGING_PRODUCTION: "p" };
+    expect(stageEnv("production", secrets)).toBe("p");
+    expect(stageEnv("main", secrets)).toBe("s");
+  });
+
+  it("is empty when the branch's secret is missing, never the other stage's", () => {
+    expect(stageEnv("production", { RIGGING_STAGING: "s" })).toBe("");
+    expect(stageEnv("main", { RIGGING_PRODUCTION: "p" })).toBe("");
   });
 });
 
