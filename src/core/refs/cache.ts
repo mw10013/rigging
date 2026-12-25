@@ -13,7 +13,7 @@ import * as Stream from "effect/Stream";
 
 import type * as PnpmLock from "./pnpm-lock.ts";
 import * as Process from "./process.ts";
-import { OVERRIDES, type Ref } from "./refs.ts";
+import type { Ref } from "./refs.ts";
 import {
   Commit,
   commitOfTag,
@@ -356,14 +356,11 @@ const npmSource = Effect.fn("Cache.npmSource")(function* (
     yield* ensureEntry(cache, indexed.value);
     return indexed.value;
   }
-  const override = OVERRIDES[target.name] ?? {};
   const { repository } = yield* manifestOf(target);
   const declared =
     typeof repository === "string" ? { url: repository } : repository;
   const repo = yield* Option.match(
-    override.repo === undefined
-      ? Option.flatMap(Option.fromNullishOr(declared?.url), repoOf)
-      : Option.some(Repo.make(override.repo)),
+    Option.flatMap(Option.fromNullishOr(declared?.url), repoOf),
     {
       onNone: () =>
         Effect.fail(
@@ -376,12 +373,10 @@ const npmSource = Effect.fn("Cache.npmSource")(function* (
   );
   const commit = yield* tagCommit(
     repo,
-    override.tag === undefined
-      ? packageTags(target.name, target.version)
-      : [tagFromTemplate(override.tag, target.version)],
+    packageTags(target.name, target.version),
   );
   const entry = yield* ensureEntry(cache, { repo, commit });
-  const hint = override.directory ?? declared?.directory;
+  const hint = declared?.directory;
   const source: Source = {
     repo,
     commit,
@@ -713,64 +708,32 @@ const pointed = Effect.fnUntraced(function* (
   );
 });
 
-const indexedStatus = Effect.fnUntraced(function* (
-  cache: string,
-  indexOf: (path: Path.Path) => string,
-  version: string,
-) {
-  const path = yield* Path.Path;
-  return {
-    version,
-    path: yield* cachedPath(cache, yield* read(Indexed, indexOf(path))),
-  };
-});
-
-const npmStatus = (cache: string, target: PnpmLock.Package, version: string) =>
-  indexedStatus(cache, (path) => npmIndexOf(path, cache, target), version);
-
 export const status = Effect.fnUntraced(function* (cache: string, ref: Ref) {
   const path = yield* Path.Path;
-  return yield* Match.valueTags(ref, {
-    Lock: ({ name, package: target }) =>
-      npmStatus(
-        cache,
-        target,
-        name === target.name
-          ? target.version
-          : `${target.name}@${target.version}`,
-      ),
-    NpmGlobal: ({ package: target }) =>
-      npmStatus(cache, target, target.version),
-    Release: ({ package: target }) => npmStatus(cache, target, target.version),
-    Bundled: ({ package: target }) => npmStatus(cache, target, target.version),
-    Repo: ({ repo }) =>
-      Effect.map(
-        pointed(cache, repoIndexOf(path, cache, repo), repo, DEFAULT_BRANCH),
-        (found) => ({ version: "default branch", path: found }),
-      ),
-    Command: (command) =>
-      toolVersion(command).pipe(
-        Effect.flatMap((version) =>
-          Effect.map(
-            pointed(
-              cache,
-              globalIndexOf(path, cache, command.name),
-              command.repo,
-              version,
-            ),
-            (found) => ({ version, path: found }),
-          ),
-        ),
-        Effect.catchTag("SourceNotFoundError", () =>
-          Effect.succeed<Status>({
-            version: "not installed",
-            path: Option.none(),
-          }),
-        ),
-      ),
-    Tag: ({ repo, tag }) =>
-      indexedStatus(cache, (path) => tagIndexOf(path, cache, repo, tag), tag),
-  });
+  const file = indexOf(path, cache, ref);
+  if (ref._tag === "Repo")
+    return {
+      version: "default branch",
+      path: yield* pointed(cache, file, ref.repo, DEFAULT_BRANCH),
+    };
+  if (ref._tag === "Command") {
+    const version = yield* toolVersion(ref).pipe(
+      Effect.catchTag("SourceNotFoundError", () => Effect.succeed(undefined)),
+    );
+    if (version === undefined)
+      return { version: "not installed", path: Option.none<string>() };
+    return { version, path: yield* pointed(cache, file, ref.repo, version) };
+  }
+  const version =
+    ref._tag === "Tag"
+      ? ref.tag
+      : ref._tag === "Lock" && ref.name !== ref.package.name
+        ? `${ref.package.name}@${ref.package.version}`
+        : ref.package.version;
+  return {
+    version,
+    path: yield* cachedPath(cache, yield* read(Indexed, file)),
+  } satisfies Status;
 });
 
 export const repos = Effect.fn("Cache.repos")(function* (cache: string) {

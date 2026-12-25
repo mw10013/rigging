@@ -23,16 +23,6 @@ export const GLOBALS: Readonly<Record<string, Global>> = {
   },
 };
 
-export interface Override {
-  readonly repo?: string;
-  readonly tag?: string;
-  readonly directory?: string;
-}
-
-export const OVERRIDES: Readonly<Record<string, Override>> = {
-  "chrome-devtools-mcp": { tag: "chrome-devtools-mcp-v{version}" },
-};
-
 export type Ref =
   | {
       readonly _tag: "Lock";
@@ -174,16 +164,13 @@ const directRef = (
 };
 
 const bundledIn = (
-  context: Context,
+  project: PnpmLock.Project,
+  bundles: Context["bundles"],
   name: string,
 ): Option.Option<Resolution> => {
-  const bundlers = Option.match(context.project, {
-    onNone: () => [],
-    onSome: (project) =>
-      [...project.direct].flatMap(([declared, target]) => {
-        const version = context.bundles.get(declared)?.get(name);
-        return version === undefined ? [] : [{ version, bundler: target }];
-      }),
+  const bundlers = [...project.direct].flatMap(([declared, target]) => {
+    const version = bundles.get(declared)?.get(name);
+    return version === undefined ? [] : [{ version, bundler: target }];
   });
   const [first] = bundlers;
   if (first === undefined) return Option.none();
@@ -195,13 +182,9 @@ const bundledIn = (
           package: { name, version: first.version },
           bundler: first.bundler,
         },
-        Option.match(context.project, {
-          onNone: () => [],
-          onSome: (project) =>
-            (project.installs.get(name) ?? []).filter(
-              ({ version }) => version !== first.version,
-            ),
-        }),
+        (project.installs.get(name) ?? []).filter(
+          ({ version }) => version !== first.version,
+        ),
       ),
     );
   return Option.some({
@@ -218,7 +201,7 @@ const bundledIn = (
 const exact = (context: Context, name: string): Option.Option<Resolution> => {
   if (Option.isSome(context.project)) {
     if (!context.project.value.direct.has(name)) {
-      const bundled = bundledIn(context, name);
+      const bundled = bundledIn(context.project.value, context.bundles, name);
       if (Option.isSome(bundled)) return bundled;
     }
     const choice = PnpmLock.choose(context.project.value, name);

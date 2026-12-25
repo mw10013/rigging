@@ -37,11 +37,10 @@ export const versionToken = (output: string): Option.Option<string> =>
 export const tagFromTemplate = (template: string, version: string) =>
   template.replaceAll("{version}", version);
 
-export const packageTags = (name: string, version: string) => [
-  `${name}@${version}`,
-  `v${version}`,
-  version,
-];
+export const packageTags = (name: string, version: string) =>
+  name === "chrome-devtools-mcp"
+    ? [`chrome-devtools-mcp-v${version}`]
+    : [`${name}@${version}`, `v${version}`, version];
 
 export const commitOfTag = (
   lsRemote: string,
