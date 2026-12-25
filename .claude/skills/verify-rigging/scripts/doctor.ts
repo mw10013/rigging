@@ -26,7 +26,15 @@ import {
   scratchOf,
 } from "./run.ts";
 
-const GROUPS = ["server", "local", "stage", "logs", "refs", "worktree"];
+const GROUPS = [
+  "server",
+  "browser",
+  "local",
+  "stage",
+  "logs",
+  "refs",
+  "worktree",
+];
 const TOOLS = ["ps", "lsof", "curl"];
 
 class DoctorFailedError extends Data.TaggedError("DoctorFailedError")<{

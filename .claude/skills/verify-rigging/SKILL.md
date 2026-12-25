@@ -5,7 +5,7 @@ description: Drive the real `rigging` CLI (`@mw10013/rigging`) from this checkou
 
 # Verify rigging
 
-rigging's surface is one CLI, `rigging`, with six groups: `server`, `local`, `stage`, `logs`, `refs` and `worktree` (`src/bin/rigging.ts`). The library exports (test presets, lint, `server-endpoint`) are a second surface, used by an app that installs the package. This skill drives the CLI the way a user runs it and keeps the evidence. The feature map in [features/README.md](features/README.md) holds one recipe per feature. Read the index, then the feature's file.
+rigging's surface is one CLI, `rigging`, with seven groups: `server`, `browser`, `local`, `stage`, `logs`, `refs` and `worktree` (`src/bin/rigging.ts`). The library exports (test presets, lint, `server-endpoint`) are a second surface, used by an app that installs the package. This skill drives the CLI the way a user runs it and keeps the evidence. The feature map in [features/README.md](features/README.md) holds one recipe per feature. Read the index, then the feature's file.
 
 The formal skill, `verify-server-start`, model-checks what `server start` reports. This one runs the real thing.
 
@@ -35,7 +35,7 @@ From source, a step's `rigging` runs `vpx <checkout>/src/bin/rigging.ts`, and `s
 Run `vpx .claude/skills/verify-rigging/scripts/doctor.ts` first, and again whenever a step surprises you. Without `--new` it checks the current run. It writes `$RUN/evidence/build.txt` (the commit, `source` or the tarball's name, and any uncommitted files) and `$RUN/evidence/doctor/doctor.txt`, prints each check, and exits 1 if one fails:
 
 - HEAD is still the run's commit. If it moved, begin a new run.
-- `rigging` prints usage with the six groups and exits 0.
+- `rigging` prints usage with the seven groups and exits 0.
 - Scratch is its own repository and app: `git rev-parse --show-toplevel` there prints scratch, and it holds a `package.json`.
 - `ps`, `lsof` and `curl` are on `PATH`. `server` needs `ps` and `lsof`.
 - `gh` inside a step is the skill's failing stand-in, `bin/gh`.

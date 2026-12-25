@@ -499,17 +499,22 @@ const runNames = Effect.fn("Server.runNames")(function* (
     .pipe(Effect.orElseSucceed((): string[] => []));
 });
 
-const newestRunLog = Effect.fn("Server.newestRunLog")(function* (
+const runLogOf = Effect.fn("Server.runLogOf")(function* (
   root: string,
   name: ServerName,
+  runId?: RunId,
 ) {
-  const newest = (yield* runNames(root, name))
-    .filter((file) => file.endsWith(".log"))
-    .toSorted()
-    .at(-1);
+  const names = yield* runNames(root, name);
+  const file =
+    runId === undefined
+      ? names
+          .filter((found) => found.endsWith(".log"))
+          .toSorted()
+          .at(-1)
+      : names.find((found) => found.endsWith(`-${runId}.log`));
   return Option.map(
-    Option.fromNullishOr(newest),
-    (file) => `${files(name).runs}/${file}`,
+    Option.fromNullishOr(file),
+    (found) => `${files(name).runs}/${found}`,
   );
 });
 
@@ -520,7 +525,7 @@ const recordedOrNewestRunLog = (
 ) =>
   Option.match(record, {
     onSome: (found) => Effect.succeed(Option.some(runLog(found))),
-    onNone: () => newestRunLog(root, name),
+    onNone: () => runLogOf(root, name),
   });
 
 const removePrunable = Effect.fn("Server.removePrunable")(function* (
@@ -756,20 +761,6 @@ const sight = Effect.fn("Server.sight")(function* (
 
 export const status = (root: string, name: ServerName) =>
   sight(root, name).pipe(Effect.map(({ status }) => status));
-
-const runLogOf = Effect.fn("Server.runLogOf")(function* (
-  root: string,
-  name: ServerName,
-  runId: RunId,
-) {
-  const file = (yield* runNames(root, name)).find((found) =>
-    found.endsWith(`-${runId}.log`),
-  );
-  return Option.map(
-    Option.fromNullishOr(file),
-    (found) => `${files(name).runs}/${found}`,
-  );
-});
 
 const runOutputOf = Effect.fn("Server.runOutputOf")(function* (
   root: string,

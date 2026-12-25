@@ -23,14 +23,12 @@ import * as Alchemy from "alchemy";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Redacted from "effect/Redacted";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
@@ -288,10 +286,7 @@ export const checkStageEnv = (
   env: Record.ReadonlyRecord<string, string | undefined>,
 ): Effect.Effect<readonly StageFieldEnv[]> => {
   const provider = ConfigProvider.fromEnv({
-    env: Record.filterMap(
-      env,
-      Result.liftPredicate(Predicate.isNotUndefined, Function.constVoid),
-    ),
+    env: Record.filter(env, Predicate.isNotUndefined),
   });
   return Effect.forEach(Record.toEntries(fields.fields), ([name, field]) =>
     Effect.gen(function* () {

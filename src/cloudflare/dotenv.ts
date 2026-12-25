@@ -8,7 +8,6 @@
 import { parseEnv } from "node:util";
 
 import * as Array from "effect/Array";
-import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
@@ -17,10 +16,7 @@ import * as Result from "effect/Result";
 export const parseDotenv = (
   text: string,
 ): Record.ReadonlyRecord<string, string> =>
-  Record.filterMap(
-    parseEnv(text),
-    Result.liftPredicate(Predicate.isNotUndefined, Function.constVoid),
-  );
+  Record.filter(parseEnv(text), Predicate.isNotUndefined);
 
 const NAME = /^[A-Za-z_]\w*$/u;
 

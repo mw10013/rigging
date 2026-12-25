@@ -37,7 +37,7 @@ export class ProjectRefShadowedError extends Schema.TaggedError<ProjectRefShadow
   }
 }
 
-/** A ref's name is a file name in the cache's index, so it holds no path separator and starts with no dot. */
+/** `path` reads a name with a slash as a GitHub repository, and one with an `@` as a version. */
 const RefName = Schema.String.check(Schema.isPattern(/^\w[\w.-]*$/u));
 
 /** Only `rigging.refs`: a change to the other `rigging` keys never breaks refs. */

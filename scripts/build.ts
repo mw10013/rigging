@@ -44,14 +44,11 @@ export const entriesOf = (
 };
 
 /** A bin path has no leading `./`: npm 12 drops such a bin from the package it publishes. */
-export const builtManifest = (
-  source: typeof SourceManifest.Type,
-  version?: string,
-) => {
+const builtManifest = (source: typeof SourceManifest.Type, version: string) => {
   const { exports, bin } = source;
   return {
     ...Struct.omit(source, ["//", "imports", "private"]),
-    ...(version === undefined ? {} : { version }),
+    version,
     exports: Record.map(exports, (target) => ({
       types: built(target, ".d.mts"),
       default: built(target, ".mjs"),
@@ -64,8 +61,8 @@ export const builtManifest = (
 
 /** `vp pack` runs in `src`, so Rolldown reads `src/package.json`'s peer dependencies and leaves them external. */
 export const build = Effect.fn("Build.build")(function* (
-  outDirectory: string = OUTPUT,
-  version?: string,
+  outDirectory: string,
+  version: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const source = yield* decodeSourceManifest(

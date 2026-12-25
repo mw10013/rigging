@@ -4,6 +4,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { capture as captureProcess } from "#rigging/core/child-process.ts";
+
 export class CommandFailedError extends Schema.TaggedError<CommandFailedError>()(
   "CommandFailedError",
   { command: Schema.String, directory: Schema.String, detail: Schema.String },
@@ -13,12 +15,6 @@ export class CommandFailedError extends Schema.TaggedError<CommandFailedError>()
   }
 }
 
-export interface Output {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
 const lastLine = (text: string) =>
   text.trim().split("\n").at(-1) ?? "no output";
 
@@ -26,42 +22,28 @@ export const capture = Effect.fn("Process.capture")(function* (
   directory: string,
   program: string,
   args: readonly string[],
-  env?: Readonly<Record<string, string>>,
 ) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const command = [program, ...args].join(" ");
-  const fail = (detail: string) =>
-    new CommandFailedError({ command, directory, detail });
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const child = yield* spawner.spawn(
-        ChildProcess.make(program, args, {
-          cwd: directory,
-          stdin: "ignore",
-          extendEnv: true,
-          ...(env === undefined ? {} : { env }),
-        }),
-      );
-      const [stdout, stderr, exitCode] = yield* Effect.all(
-        [
-          Stream.mkString(Stream.decodeText(child.stdout)),
-          Stream.mkString(Stream.decodeText(child.stderr)),
-          child.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      return { exitCode: Number(exitCode), stdout, stderr } satisfies Output;
+  return yield* captureProcess(
+    ChildProcess.make(program, args, {
+      cwd: directory,
+      stdin: "ignore",
+      extendEnv: true,
     }),
-  ).pipe(Effect.mapError((error) => fail(error.message)));
+  ).pipe(
+    Effect.mapError(
+      (error) =>
+        new CommandFailedError({ command, directory, detail: error.message }),
+    ),
+  );
 });
 
 export const run = Effect.fn("Process.run")(function* (
   directory: string,
   program: string,
   args: readonly string[],
-  env?: Readonly<Record<string, string>>,
 ) {
-  const output = yield* capture(directory, program, args, env);
+  const output = yield* capture(directory, program, args);
   if (output.exitCode !== 0)
     return yield* new CommandFailedError({
       command: [program, ...args].join(" "),

@@ -24,7 +24,8 @@ rigging local destroy <dev|e2e>               # Cloudflare: stop the server, des
 rigging stage workflow                        # Cloudflare: write the GitHub Actions deploy workflow
 rigging stage up|check|wait <stage>           # Cloudflare: GitHub Actions deploys staging and production
 rigging stage reset|destroy <stage>           # Cloudflare: tear a deployed stage down
-rigging logs show|follow|wait <stage>         # Cloudflare: a deployed stage's Worker logs
+rigging logs show|follow <stage>              # Cloudflare: a deployed stage's Worker logs
+rigging logs wait <time> --out <file>         # Cloudflare: until a running follow has logged up to the time
 rigging refs path <name>                      # the source folder of a dependency or tool, at the version in use
 rigging refs path <name>@<version>            # an npm package or a global tool at another version, before upgrading
 rigging refs list                             # every ref, its version and whether it is cached
@@ -153,9 +154,9 @@ production included, with its D1 and Durable Object data. It prints the stage's 
 Alchemy's state, by name only, and refuses while a `rigging-deploy.yml` run on the stage's
 branch is unfinished. It runs `alchemy destroy` on the app stack, then on `<app>-ci`, which
 revokes the tokens and deletes the repository secret. It fails naming any state row, Worker, D1,
-Durable Object namespace, custom domain, API token or repository secret left. Each step starts
-from what is there now, so a rerun finishes a destroy that failed. `--dry-run` stops after
-printing what it would do. It needs neither `.env.<stage>` nor a checkout of the stage's branch.
+Durable Object namespace, custom domain, API token or repository secret left. A rerun
+retries what Alchemy's state still holds; delete anything else it named by hand. `--dry-run` stops
+after printing what it would do. It needs neither `.env.<stage>` nor a checkout of the stage's branch.
 `rigging stage reset staging --confirm staging` destroys the app stack only, keeps the token and
 the secret, then dispatches the workflow on `main` and follows the run.
 
@@ -268,7 +269,8 @@ The cache lives in `$XDG_CACHE_HOME/rigging/refs/v1` (default `~/.cache/rigging/
 every project shares it. Each copy is `<owner>/<repo>@<commit>/`, the full tree at that commit.
 Packages released together from one commit share one copy. A copy never changes once written, so
 `path` needs no network for a package version it has resolved before. `list` reads the lock and the
-cache, shows each cached repository with the origin `cached`, and downloads nothing.
+cache, shows each cached repository with the origin `cached`, and downloads no source. It asks
+npm about a direct dependency that is not installed.
 
 `path` needs `git` and `tar`. A tool ref needs its tool on `PATH`.
 
@@ -308,10 +310,10 @@ with the origin `package.json`.
 
 - A project ref with the name of a global ref replaces it in this project.
 - A project ref with the name of a package in the project's lock, or one a direct dependency
-  bundles, makes every `refs` command fail and name both files, since the lock would win. Rename
-  the ref.
-- An invalid `rigging.refs` makes every `refs` command fail and name the file. A folder with no
-  `package.json` has no project refs.
+  bundles, makes every `refs` command but `purge` fail and name both files, since the lock would
+  win. Rename the ref.
+- An invalid `rigging.refs` makes every `refs` command but `purge` fail and name the file. A folder
+  with no `package.json` has no project refs.
 
 ## `rigging worktree`
 

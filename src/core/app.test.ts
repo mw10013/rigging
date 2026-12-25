@@ -53,72 +53,51 @@ describe("app", () => {
     });
   });
 
-  it("reads the deploy paths-ignore globs from package.json's rigging field", () => {
-    const directory = path.join(scratch, "excluding");
-    fs.mkdirSync(path.join(directory, ".git"), { recursive: true });
+  const appWith = (rigging: unknown, name = "biz") => {
+    const directory = fs.mkdtempSync(path.join(scratch, "app-"));
+    fs.mkdirSync(path.join(directory, ".git"));
     fs.writeFileSync(
       path.join(directory, "package.json"),
-      JSON.stringify({
-        name: "books",
-        rigging: { deployPathsIgnore: ["main.journal", "years/**"] },
-      }),
+      JSON.stringify({ name, private: true, scripts: {}, rigging }),
     );
-    expect(app(directory).deployPathsIgnore).toStrictEqual([
-      "main.journal",
-      "years/**",
-    ]);
+    return () => app(directory);
+  };
+
+  it("reads the deploy paths-ignore globs from package.json's rigging field", () => {
+    expect(
+      appWith({ deployPathsIgnore: ["main.journal", "years/**"] }, "books")()
+        .deployPathsIgnore,
+    ).toStrictEqual(["main.journal", "years/**"]);
   });
 
   it("reads an app whose rigging field also declares refs", () => {
-    const directory = path.join(scratch, "with-refs");
-    fs.mkdirSync(path.join(directory, ".git"), { recursive: true });
-    fs.writeFileSync(
-      path.join(directory, "package.json"),
-      JSON.stringify({
-        name: "mail",
-        rigging: {
+    expect(
+      appWith(
+        {
           deployPathsIgnore: ["docs/**"],
           refs: { "mcp-server-mail": { repo: "a/b", tag: "1.0" } },
         },
-      }),
-    );
-    expect(app(directory)).toMatchObject({
+        "mail",
+      )(),
+    ).toMatchObject({
       name: "mail",
       deployPathsIgnore: ["docs/**"],
     });
   });
 
   it("refuses a key under rigging that rigging does not read, naming it, and keeps package.json's own keys open", () => {
-    const directory = path.join(scratch, "unknown-key");
-    fs.mkdirSync(path.join(directory, ".git"), { recursive: true });
-    const write = (rigging: unknown) => {
-      fs.writeFileSync(
-        path.join(directory, "package.json"),
-        JSON.stringify({ name: "biz", private: true, scripts: {}, rigging }),
-      );
-    };
-    write({ deployPathsIgnore: [], deployPathIgnore: ["docs/**"] });
-    expect(() => app(directory)).toThrow(
+    expect(
+      appWith({ deployPathsIgnore: [], deployPathIgnore: ["docs/**"] }),
+    ).toThrow(
       `package.json's rigging holds a key rigging does not read\n  at ["deployPathIgnore"]`,
     );
-    write({ deployPathsIgnore: ["docs/**"] });
-    expect(app(directory)).toMatchObject({
+    expect(appWith({ deployPathsIgnore: ["docs/**"] })()).toMatchObject({
       name: "biz",
       deployPathsIgnore: ["docs/**"],
     });
   });
 
   describe("s3Grants", () => {
-    const appWith = (rigging: unknown) => {
-      const directory = fs.mkdtempSync(path.join(scratch, "grants-"));
-      fs.mkdirSync(path.join(directory, ".git"));
-      fs.writeFileSync(
-        path.join(directory, "package.json"),
-        JSON.stringify({ name: "biz", rigging }),
-      );
-      return () => app(directory);
-    };
-
     it("reads each variable's access and per-stage buckets", () => {
       const s3Grants = {
         UPLOAD_PROBE_S3: {

@@ -47,7 +47,6 @@ import {
 } from "./stage.ts";
 import {
   confirmationRefusal,
-  type CustomDomain,
   describeInventory,
   describeLeftover,
   destroySteps,
@@ -913,7 +912,7 @@ const listCustomDomains = cloudflareResult(
     Schema.Struct({ hostname: Schema.String, service: Schema.String }),
   ),
   (api) => HttpClientRequest.get(`${api}/workers/domains`),
-).pipe(Effect.map((result): readonly CustomDomain[] => result));
+);
 
 /** `cf` exits 1 with error 7404, a 404, when the account has no such database. */
 const databaseExists = (id: string) =>
