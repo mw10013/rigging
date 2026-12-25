@@ -29,7 +29,7 @@ Preconditions:
   - `local destroy dev`: an Alchemy app (`alchemy.run.ts`, `alchemy` installed). In a plain app it stops the server, then fails `DestroyError` (`Stack entrypoint 'alchemy.run.ts' does not exist`).
   - `stage up|check <stage>`: `stacks/stage-env.ts` in the app, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` with Account API Tokens Edit, a GitHub token with `repo`, `@alchemy.run/github`, and an `origin` on GitHub holding the workflow on `main` and the stage's branch. Without the module, `check` and `up --dry-run` exit 1 with `cannot load <app>/stacks/stage-env.ts`.
   - `stage wait|reset|destroy <stage>`: the above, plus a deployed stage. `destroy` and `reset` delete a stage's data; never run them on a stage this run did not create.
-  - `logs show|follow|wait <stage>`: a deployed stage and an authenticated `cf` CLI (`cf auth login`). `logs show` queries Cloudflare observability for `<app>-website-<stage>` and `<app>-backend-<stage>`.
+  - `logs show|follow <stage>`, and `logs wait <time> --out <file>` beside a running `follow`: a deployed stage and an authenticated `cf` CLI (`cf auth login`). `logs show` queries Cloudflare observability for `<app>-website-<stage>` and `<app>-backend-<stage>`.
 
 ## Gotchas
 
