@@ -32,7 +32,7 @@ const run = <
         Effect.gen(function* () {
           yield* printJson({
             error: {
-              ...Object.fromEntries(Object.entries(error)),
+              ...error,
               _tag: error._tag,
               message: error.message,
             },
@@ -44,8 +44,6 @@ const run = <
         }),
     }),
   );
-
-const branchJson = (branch: Option.Option<string>) => Option.getOrNull(branch);
 
 const create = Command.make(
   "new",
@@ -117,7 +115,7 @@ const remove = Command.make(
   },
   ({ target, force }) =>
     run(Worktree.remove(".", target, { force }), (removed) =>
-      printJson({ ...removed, branch: branchJson(removed.branch) }),
+      printJson({ ...removed, branch: Option.getOrNull(removed.branch) }),
     ),
 ).pipe(
   Command.withShortDescription(
@@ -130,8 +128,7 @@ const init = Command.make(
   {
     target: worktreeTarget,
   },
-  ({ target }) =>
-    run(Worktree.init(".", target), (initialized) => printJson(initialized)),
+  ({ target }) => run(Worktree.init(".", target), printJson),
 ).pipe(
   Command.withShortDescription(
     "Link shared .env files and install dependencies when needed",
@@ -176,7 +173,7 @@ const list = Command.make(
         ? printJson({
             worktrees: worktrees.map((worktree) => ({
               ...worktree,
-              branch: branchJson(worktree.branch),
+              branch: Option.getOrNull(worktree.branch),
             })),
           })
         : Console.log(
