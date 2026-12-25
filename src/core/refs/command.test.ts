@@ -143,6 +143,32 @@ const run = (
 
 const rigging = (cwd: string, ...args: string[]) => run(cwd, args);
 
+const cacheOf = (...parts: string[]) =>
+  path.join(scratch, "cache", "rigging", "refs", "v1", ...parts);
+const remoteOf = (repo: string) => {
+  const remote = path.join(scratch, "remotes", `${repo}.git`);
+  fs.mkdirSync(remote, { recursive: true });
+  git(remote, "init", "-q");
+  return remote;
+};
+const local = () => ({
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
+  GIT_CONFIG_VALUE_0: "https://github.com/",
+});
+const releases = (repo: string, tags: readonly string[]) => {
+  const remote = remoteOf(repo);
+  return Object.fromEntries(
+    tags.map((tag) => {
+      git(remote, "commit", "-q", "--allow-empty", "-m", tag);
+      git(remote, "tag", tag);
+      const copy = cacheOf(`${repo}@${git(remote, "rev-parse", "HEAD")}`);
+      fs.mkdirSync(copy, { recursive: true });
+      return [tag, copy];
+    }),
+  );
+};
+
 beforeEach(() => {
   scratch = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "rigging-refs-")),
@@ -312,30 +338,16 @@ describe("rigging refs with package.json refs", () => {
   it(
     "keeps a copy for each tag projects declare under one name",
     () => {
-      const remote = path.join(scratch, "remotes", "a", "mail.git");
-      fs.mkdirSync(remote, { recursive: true });
-      git(remote, "init", "-q");
-      const cached = ["1.0", "release/2.0", "3.0"].map((tag) => {
-        git(remote, "commit", "-q", "--allow-empty", "-m", tag);
-        git(remote, "tag", tag);
-        const copy = path.join(
-          scratch,
-          "cache",
-          "rigging",
-          "refs",
-          "v1",
-          `a/mail@${git(remote, "rev-parse", "HEAD")}`,
-        );
-        fs.mkdirSync(copy, { recursive: true });
-        return { tag, copy };
-      });
+      const cached = Object.entries(
+        releases("a/mail", ["1.0", "release/2.0", "3.0"]),
+      ).map(([tag, copy]) => ({ tag, copy }));
       for (const { tag, copy } of [...cached, ...cached]) {
         declare({ refs: { mail: { repo: "a/mail", tag } } });
-        const result = run(path.join(scratch, "project"), ["path", "mail"], {
-          GIT_CONFIG_COUNT: "1",
-          GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
-          GIT_CONFIG_VALUE_0: "https://github.com/",
-        });
+        const result = run(
+          path.join(scratch, "project"),
+          ["path", "mail"],
+          local(),
+        );
         expect(result.stderr).toBe("");
         expect(result.stdout.trim()).toBe(copy);
       }
@@ -346,36 +358,18 @@ describe("rigging refs with package.json refs", () => {
 });
 
 describe("rigging refs with GitHub repositories", () => {
-  const remotes = () => ({
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
-    GIT_CONFIG_VALUE_0: "https://github.com/",
-  });
-
   it(
     "resolves a slug in any case to one copy, then the cached repository by its name",
     () => {
-      const remote = path.join(
-        scratch,
-        "remotes",
-        "UsefulSoftwareCo",
-        "executor.git",
-      );
-      fs.mkdirSync(remote, { recursive: true });
-      git(remote, "init", "-q");
+      const remote = remoteOf("UsefulSoftwareCo/executor");
       git(remote, "commit", "-q", "--allow-empty", "-m", "head");
-      const copy = path.join(
-        scratch,
-        "cache",
-        "rigging",
-        "refs",
-        "v1",
+      const copy = cacheOf(
         `UsefulSoftwareCo/executor@${git(remote, "rev-parse", "HEAD")}`,
       );
       fs.mkdirSync(copy, { recursive: true });
       const project = path.join(scratch, "project");
       const env = {
-        ...remotes(),
+        ...local(),
         GITHUB_ROUTES: JSON.stringify({
           "https://api.github.com/repos/usefulsoftwareco/EXECUTOR": {
             status: 200,
@@ -489,8 +483,6 @@ describe("rigging refs with GitHub repositories", () => {
 
 describe("rigging refs purge and forget", () => {
   const DAY = 86_400_000;
-  const cacheOf = (...parts: string[]) =>
-    path.join(scratch, "cache", "rigging", "refs", "v1", ...parts);
   const age = (file: string, days: number) => {
     const at = new Date(Date.now() - days * DAY);
     fs.utimesSync(file, at, at);
@@ -520,21 +512,10 @@ describe("rigging refs purge and forget", () => {
     previous: { repo, commit: "f".repeat(40) },
   });
   const removed = (stdout: string) => stdout.trim().split("\n").toSorted();
-  const remoteOf = (repo: string) => {
-    const remote = path.join(scratch, "remotes", `${repo}.git`);
-    fs.mkdirSync(remote, { recursive: true });
-    git(remote, "init", "-q");
-    return remote;
-  };
   const commitIn = (remote: string, repo: string) => {
     git(remote, "commit", "-q", "--allow-empty", "-m", "next");
     return cached(repo, git(remote, "rev-parse", "HEAD"));
   };
-  const local = () => ({
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
-    GIT_CONFIG_VALUE_0: "https://github.com/",
-  });
 
   it(
     "purges copies unused for 30 days and the index entries left without a copy",
@@ -785,22 +766,6 @@ describe("rigging refs purge and forget", () => {
 describe("rigging refs path with a version", () => {
   const REGISTRY = "https://registry.npmjs.org";
   const project = () => path.join(scratch, "project");
-  const cacheOf = (...parts: string[]) =>
-    path.join(scratch, "cache", "rigging", "refs", "v1", ...parts);
-  const releases = (repo: string, tags: readonly string[]) => {
-    const remote = path.join(scratch, "remotes", `${repo}.git`);
-    fs.mkdirSync(remote, { recursive: true });
-    git(remote, "init", "-q");
-    return Object.fromEntries(
-      tags.map((tag) => {
-        git(remote, "commit", "-q", "--allow-empty", "-m", tag);
-        git(remote, "tag", tag);
-        const copy = cacheOf(`${repo}@${git(remote, "rev-parse", "HEAD")}`);
-        fs.mkdirSync(copy, { recursive: true });
-        return [tag, copy];
-      }),
-    );
-  };
   const manifest = (version: string, repo: string, directory?: string) => ({
     status: 200,
     body: {
@@ -809,9 +774,7 @@ describe("rigging refs path with a version", () => {
     },
   });
   const env = (routes: Record<string, unknown>) => ({
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: `url.${path.join(scratch, "remotes")}/.insteadOf`,
-    GIT_CONFIG_VALUE_0: "https://github.com/",
+    ...local(),
     GITHUB_ROUTES: JSON.stringify(routes),
   });
   const effect = () => {

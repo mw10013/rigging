@@ -107,6 +107,9 @@ const serverIn = (cwd: string, ...args: string[]) =>
 
 const server = (...args: string[]) => serverIn(checkout, ...args);
 
+const startFixture = (...args: string[]) =>
+  server("start", "dev", "--", "node", "server.mjs", ...args);
+
 const serverLater = (...args: string[]) => {
   const child = spawn("vpx", [ENTRY, "server", ...args], {
     cwd: checkout,
@@ -232,12 +235,12 @@ describe("stopAllServers", () => {
 
 describe("rigging server", () => {
   it("starts, adopts, reports and stops a server, logging its run", () => {
-    const started = server("start", "dev", "--", "node", "server.mjs");
+    const started = startFixture();
     expect(started.code).toBe(0);
     expect(started.json).toMatchObject({ state: "running", name: "dev" });
     expect(started.json.url).toBe(`http://x.test/${String(started.json.port)}`);
 
-    const adopted = server("start", "dev", "--", "node", "server.mjs");
+    const adopted = startFixture();
     expect(adopted.json.run).toBe(started.json.run);
     expect(adopted.stderr).toContain("adopted");
 
@@ -277,19 +280,12 @@ describe("rigging server", () => {
   }, 60_000);
 
   it("writes each run to its own file, which holds no earlier run's lines", () => {
-    const failed = server(
-      "start",
-      "dev",
-      "--",
-      "node",
-      "server.mjs",
-      "apply-failed",
-    );
+    const failed = startFixture("apply-failed");
     expect(failed.json.error._tag).toBe("ServerDegradedError");
     const first = server("status", "dev").json;
     expect(server("stop", "dev").code).toBe(0);
 
-    const second = server("start", "dev", "--", "node", "server.mjs");
+    const second = startFixture();
     expect(second.json.state).toBe("running");
     expect(second.json.log).not.toBe(first.log);
     expect(second.json.log).toMatch(runFilePattern(second.json.run));
@@ -360,14 +356,7 @@ describe("rigging server", () => {
   });
 
   it("reports a server that logged a failed apply as degraded, and keeps it running", () => {
-    const started = server(
-      "start",
-      "dev",
-      "--",
-      "node",
-      "server.mjs",
-      "apply-failed",
-    );
+    const started = startFixture("apply-failed");
     const now = server("status", "dev");
     const message = `the dev server logged a failure (run ${now.json.run}); it is still running
 RewrittenMigrationHistoryError: changed 0001_init.sql
@@ -394,19 +383,12 @@ see ${now.json.log}`;
       "RewrittenMigrationHistoryError: changed 0001_init.sql",
     );
     expect(alive(now.json.group)).toBe(true);
-    expect(server("start", "dev", "--", "node", "server.mjs").code).toBe(1);
+    expect(startFixture().code).toBe(1);
     expect(server("status", "dev").json.run).toBe(now.json.run);
   }, 60_000);
 
   it("fails a start whose apply fails after the port answers", () => {
-    const started = server(
-      "start",
-      "dev",
-      "--",
-      "node",
-      "server.mjs",
-      "late-fail",
-    );
+    const started = startFixture("late-fail");
     expect(started.code).toBe(1);
     expect(started.json.error._tag).toBe("ServerDegradedError");
     expect(started.json.error.message).toContain("alchemy dev: apply failed");
@@ -432,14 +414,7 @@ see ${now.json.log}`;
   }, 60_000);
 
   it("returns running once the apply is done, not when the port first answers", () => {
-    const started = server(
-      "start",
-      "dev",
-      "--",
-      "node",
-      "server.mjs",
-      "late-done",
-    );
+    const started = startFixture("late-done");
     expect(started.code).toBe(0);
     expect(started.json.state).toBe("running");
     expect(log()).toContain("Done: 6 succeeded");
@@ -477,14 +452,7 @@ see ${now.json.log}`;
   }, 60_000);
 
   it("logs the exit of a server that SIGTERM ends without its own handler", () => {
-    const started = server(
-      "start",
-      "dev",
-      "--",
-      "node",
-      "server.mjs",
-      "no-handler",
-    );
+    const started = startFixture("no-handler");
     expect(started.code).toBe(0);
     expect(server("stop", "dev").code).toBe(0);
     expect(log()).toContain(
@@ -494,7 +462,7 @@ see ${now.json.log}`;
   }, 60_000);
 
   it("fails a start whose server exits, with that run's output", () => {
-    const crashed = server("start", "dev", "--", "node", "server.mjs", "crash");
+    const crashed = startFixture("crash");
     expect(crashed.code).toBe(1);
     expect(crashed.json.error._tag).toBe("ServerExitedError");
     expect(crashed.json.error.message).toContain("crashing on purpose");
@@ -519,15 +487,7 @@ see ${now.json.log}`;
           resolve(chunk.toString().trim());
         });
       });
-      const taken = server(
-        "start",
-        "dev",
-        "--",
-        "node",
-        "server.mjs",
-        "publish",
-        port,
-      );
+      const taken = startFixture("publish", port);
       expect(taken.code).toBe(1);
       expect(taken.json.error._tag).toBe("PortTakenError");
       expect(taken.json.error.message).toContain(`port ${port}`);
@@ -544,14 +504,7 @@ see ${now.json.log}`;
 
   it("ends the run's processes that left the command's group when it stops", () => {
     try {
-      const started = server(
-        "start",
-        "dev",
-        "--",
-        "node",
-        "server.mjs",
-        "detach",
-      );
+      const started = startFixture("detach");
       expect(started.code).toBe(0);
       expect(alive(detached())).toBe(true);
       expect(server("stop", "dev").code).toBe(0);
@@ -563,14 +516,7 @@ see ${now.json.log}`;
 
   it("ends the run's processes that left the command's group when it crashes", () => {
     try {
-      const crashed = server(
-        "start",
-        "dev",
-        "--",
-        "node",
-        "server.mjs",
-        "detach-crash",
-      );
+      const crashed = startFixture("detach-crash");
       expect(crashed.json.error._tag).toBe("ServerExitedError");
       expect(alive(detached())).toBe(false);
     } finally {
@@ -580,21 +526,12 @@ see ${now.json.log}`;
 
   it("ends a dead run's processes that left the command's group before starting a new one", () => {
     try {
-      const started = server(
-        "start",
-        "dev",
-        "--",
-        "node",
-        "server.mjs",
-        "detach",
-      );
+      const started = startFixture("detach");
       process.kill(started.json.pid, "SIGKILL");
       process.kill(-started.json.group, "SIGKILL");
       expect(alive(detached())).toBe(true);
       expect(server("status", "dev").json.state).toBe("killed");
-      expect(
-        server("start", "dev", "--", "node", "server.mjs").json.state,
-      ).toBe("running");
+      expect(startFixture().json.state).toBe("running");
       expect(alive(detached())).toBe(false);
     } finally {
       endDetached();
@@ -602,18 +539,18 @@ see ${now.json.log}`;
   }, 60_000);
 
   it("stops an orphaned server before starting a new one", () => {
-    const started = server("start", "dev", "--", "node", "server.mjs");
+    const started = startFixture();
     process.kill(started.json.pid, "SIGKILL");
     expect(server("status", "dev").json.state).toBe("orphaned");
 
-    const restarted = server("start", "dev", "--", "node", "server.mjs");
+    const restarted = startFixture();
     expect(restarted.json.state).toBe("running");
     expect(restarted.json.run).not.toBe(started.json.run);
     expect(alive(started.json.group)).toBe(false);
   }, 60_000);
 
   it("reports a run whose runner and group were SIGKILLed as killed, in status and the next start", () => {
-    const started = server("start", "dev", "--", "node", "server.mjs");
+    const started = startFixture();
     process.kill(started.json.pid, "SIGKILL");
     process.kill(-started.json.group, "SIGKILL");
 
@@ -630,7 +567,7 @@ see ${now.json.log}`;
     expect(killed.json.diagnostic).toBe(diagnostic);
     expect(log()).not.toContain("==== dev exit");
 
-    const restarted = server("start", "dev", "--", "node", "server.mjs");
+    const restarted = startFixture();
     expect(restarted.json.state).toBe("running");
     expect(restarted.stderr).toContain(
       `warn  ${diagnostic}; see ${started.json.log}`,
@@ -681,9 +618,9 @@ describe("rigging server logs", () => {
     new RegExp(`^${ISO} ==== dev exit run=${run} code=0$`, "u");
 
   it("prints the last lines of the latest run, or of the run --run names", () => {
-    const first = server("start", "dev", "--", "node", "server.mjs").json;
+    const first = startFixture().json;
     expect(server("stop", "dev").code).toBe(0);
-    const second = server("start", "dev", "--", "node", "server.mjs").json;
+    const second = startFixture().json;
 
     const latest = server("logs", "dev");
     expect(latest.code).toBe(0);
@@ -705,9 +642,7 @@ describe("rigging server logs", () => {
 
   it("waits for the first matching line written since --since, by default since it began", () => {
     const before = new Date().toISOString();
-    expect(
-      server("start", "dev", "--", "node", "server.mjs", "ready-later").code,
-    ).toBe(0);
+    expect(startFixture("ready-later").code).toBe(0);
 
     const ready = server("logs", "dev", "--wait", "ready l.ter");
     expect(ready.code).toBe(0);
@@ -737,7 +672,7 @@ describe("rigging server logs", () => {
   }, 60_000);
 
   it("fails a wait whose run ends first, with the run's exit line", async () => {
-    const started = server("start", "dev", "--", "node", "server.mjs").json;
+    const started = startFixture().json;
     const wait = serverLater("logs", "dev", "--wait", "nope");
     await sleep(1000);
     expect(server("stop", "dev").code).toBe(0);
@@ -749,7 +684,7 @@ describe("rigging server logs", () => {
   }, 60_000);
 
   it("follows a run until its exit line, then exits by itself", async () => {
-    const started = server("start", "dev", "--", "node", "server.mjs").json;
+    const started = startFixture().json;
     const follow = serverLater("logs", "dev", "-f");
     await until(() => follow.printed().includes("a stderr line"));
     expect(server("stop", "dev").code).toBe(0);
@@ -974,26 +909,11 @@ describe("applyOf", () => {
     });
   });
 
-  it("reads a failure before any apply as failed", () => {
-    expect(
-      applyOf(
-        runLog(
-          BANNER,
-          "[t] ERROR: alchemy dev: run failed; waiting for the next file change to retry.",
-        ),
-      ),
-    ).toMatchObject({ _tag: "Failed" });
-  });
-
-  it("reads an internally interrupted apply, which logs no summary, as failed", () => {
-    expect(
-      applyOf(
-        runLog(
-          BANNER,
-          "[t] ERROR: alchemy dev: apply was interrupted internally (a bug in a provider or the engine — please report it with the trace below); keeping dev alive so healthy resources keep serving.",
-        ),
-      ),
-    ).toMatchObject({ _tag: "Failed" });
+  it.each([
+    "[t] ERROR: alchemy dev: run failed; waiting for the next file change to retry.",
+    "[t] ERROR: alchemy dev: apply was interrupted internally (a bug in a provider or the engine — please report it with the trace below); keeping dev alive so healthy resources keep serving.",
+  ])("reads a failure that logs no apply summary as failed: %s", (line) => {
+    expect(applyOf(runLog(BANNER, line))).toMatchObject({ _tag: "Failed" });
   });
 
   it("reopens the apply on a reload, which settles the failure before it", () => {
@@ -1197,76 +1117,26 @@ describe("stateOf", () => {
     launcher: Option.none(),
   });
 
-  it("reads a dead runner with a live group as orphaned", () => {
-    expect(
-      stateOf(record, {
-        runner: false,
-        group: true,
-        recordOutlivedRunner: true,
-        answering: true,
-        apply: { _tag: "None" },
-      }),
-    ).toBe("orphaned");
-  });
-
-  it("reads a record with nothing alive as killed", () => {
-    expect(
-      stateOf(record, {
-        runner: false,
-        group: false,
-        recordOutlivedRunner: true,
-        answering: false,
-        apply: { _tag: "None" },
-      }),
-    ).toBe("killed");
-  });
-
-  it("reads a record that its runner removed while it was sighted as stopped", () => {
-    expect(
-      stateOf(record, {
-        runner: false,
-        group: false,
-        recordOutlivedRunner: false,
-        answering: false,
-        apply: { _tag: "None" },
-      }),
-    ).toBe("stopped");
-  });
-
-  it("reads a live runner whose command logged a failure as degraded, though it answers", () => {
-    expect(
-      stateOf(record, {
-        runner: true,
-        group: true,
-        recordOutlivedRunner: true,
-        answering: true,
-        apply: { _tag: "Failed", failure: "x", diagnostic: null },
-      }),
-    ).toBe("degraded");
-  });
-
-  it("reads a live runner that answers while its apply runs as starting", () => {
-    expect(
-      stateOf(record, {
-        runner: true,
-        group: true,
-        recordOutlivedRunner: true,
-        answering: true,
-        apply: { _tag: "Applying" },
-      }),
-    ).toBe("starting");
-  });
-
-  it("reads a live runner that does not answer yet as starting", () => {
-    expect(
-      stateOf(record, {
-        runner: true,
-        group: true,
-        recordOutlivedRunner: true,
-        answering: false,
-        apply: { _tag: "None" },
-      }),
-    ).toBe("starting");
+  const live = {
+    runner: true,
+    group: true,
+    recordOutlivedRunner: true,
+    answering: true,
+    apply: { _tag: "None" },
+  } as const;
+  const dead = { ...live, runner: false, group: false, answering: false };
+  it.each([
+    ["orphaned", { ...live, runner: false }],
+    ["killed", dead],
+    ["stopped", { ...dead, recordOutlivedRunner: false }],
+    [
+      "degraded",
+      { ...live, apply: { _tag: "Failed", failure: "x", diagnostic: null } },
+    ],
+    ["starting", { ...live, apply: { _tag: "Applying" } }],
+    ["starting", { ...live, answering: false }],
+  ] as const)("reports %s for %j", (expected, seen) => {
+    expect(stateOf(record, seen)).toBe(expected);
   });
 });
 
