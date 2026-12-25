@@ -152,7 +152,6 @@ esac
 `,
   git: `#!/bin/sh
 shift 2
-echo "$*" >> "$DEVKIT_FAKES/git.log"
 echo "git $*" >> "$DEVKIT_FAKES/calls.log"
 case "$*" in
   "fetch origin "*) ;;
@@ -199,7 +198,6 @@ if [ "$1" = destroy ]; then
   [ -f "$DEVKIT_FAKES/keep-d1" ] && cp "$DEVKIT_FAKES/keep-d1" "$DEVKIT_FAKES/d1.db-1"
   exit 0
 fi
-cp "$DEVKIT_FAKES/deployed.json" "$DEVKIT_FAKES/scripts.json"
 `,
   gh: `#!/bin/sh
 echo "gh $*" >> "$DEVKIT_FAKES/calls.log"
@@ -233,7 +231,6 @@ const useFakes = () => {
     fs.writeFileSync(fake("namespaces.json"), "[]");
     fs.writeFileSync(fake("runs.json"), "[]");
     fs.writeFileSync(fake("secrets.json"), "[]");
-    fs.writeFileSync(fake("deployed.json"), website("staging", "tag-new"));
     process.env.PATH = `${fakes}:/usr/bin:/bin`;
     process.env.DEVKIT_FAKES = fakes;
   });
@@ -245,15 +242,11 @@ const useFakes = () => {
   });
 
   return {
-    dir: () => fakes,
     fake,
     read: (file: string) =>
       fs.existsSync(fake(file)) ? fs.readFileSync(fake(file), "utf8") : "",
   };
 };
-
-const website = (stage: "staging" | "production", id: string) =>
-  JSON.stringify([{ id, script_name: `${app().name}-website-${stage}` }]);
 
 const useApp = () => {
   const { name, root: workspace } = app();
@@ -926,7 +919,10 @@ const useStage = (
         { name: "OTHER" },
       ]),
     );
-    fs.writeFileSync(fake("scripts.json"), website(stage, "tag-old"));
+    fs.writeFileSync(
+      fake("scripts.json"),
+      JSON.stringify([{ script_name: `${name}-website-${stage}` }]),
+    );
     fs.writeFileSync(
       fake("namespaces.json"),
       JSON.stringify([
