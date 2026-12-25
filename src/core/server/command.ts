@@ -23,12 +23,19 @@ import { command as port } from "#rigging/core/server/port.ts";
 import { LauncherJson, RunId, ServerName } from "./domain.ts";
 import * as Server from "./server.ts";
 
+class InvalidManifestError extends Schema.TaggedError<InvalidManifestError>()(
+  "InvalidManifestError",
+  { message: Schema.String },
+) {}
+
 export const appRoot = Effect.try({
   try: () => app().root,
   catch: (error) =>
     error instanceof NoAppError
       ? error
-      : new NoAppError({ directory: process.cwd() }),
+      : new InvalidManifestError({
+          message: `cannot read package.json: ${error instanceof Error ? error.message : String(error)}`,
+        }),
 });
 
 export const printJson = (value: unknown) =>

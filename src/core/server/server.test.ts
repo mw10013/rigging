@@ -324,6 +324,41 @@ describe("rigging server", () => {
     );
   }, 60_000);
 
+  it("names what is wrong with package.json, and says there is none only when there is none", () => {
+    const manifest = path.join(checkout, "package.json");
+    fs.writeFileSync(manifest, `{"name":"app","rigging":{"s3Credentials":{}}}`);
+    const unknownKey = server("status", "dev");
+    expect(unknownKey.code).toBe(1);
+    expect(unknownKey.json).toEqual({
+      rigging: 1,
+      error: {
+        _tag: "InvalidManifestError",
+        message: `cannot read package.json: package.json's rigging holds a key rigging does not read\n  at ["s3Credentials"]`,
+      },
+    });
+
+    fs.writeFileSync(manifest, `{"name":`);
+    // vpx itself refuses to start in a directory whose package.json is not JSON.
+    const broken = spawnSync(
+      process.execPath,
+      [ENTRY, "server", "status", "dev"],
+      { cwd: checkout, encoding: "utf8" },
+    );
+    expect(broken.status).toBe(1);
+    expect(JSON.parse(broken.stdout)).toEqual({
+      rigging: 1,
+      error: {
+        _tag: "InvalidManifestError",
+        message: "cannot read package.json: Expected a valid JSON string",
+      },
+    });
+
+    fs.rmSync(manifest);
+    const missing = server("status", "dev");
+    expect(missing.code).toBe(1);
+    expect(missing.json.error._tag).toBe("NoAppError");
+  });
+
   it("reports a server that logged a failed apply as degraded, and keeps it running", () => {
     const started = server(
       "start",
