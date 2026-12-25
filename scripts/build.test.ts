@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -8,13 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import {
-  build,
-  builtManifest,
-  entriesOf,
-  SOURCE,
-  SourceManifest,
-} from "./build.ts";
+import { build, entriesOf, SOURCE, SourceManifest } from "./build.ts";
 
 interface Manifest {
   readonly exports: Readonly<
@@ -38,7 +32,7 @@ beforeAll(async () => {
   );
   output = path.join(scratch, "devkit");
   await Effect.runPromise(
-    build(output).pipe(Effect.provide(NodeServices.layer)),
+    build(output, "1.2.3").pipe(Effect.provide(NodeServices.layer)),
   );
   manifest = JSON.parse(
     fs.readFileSync(path.join(output, "package.json"), "utf8"),
@@ -51,14 +45,11 @@ afterAll(() => {
 
 const inOutput = (file: string) => path.join(output, file);
 
-const filesUnder = (directory: string): string[] =>
+const filesUnder = (directory: string) =>
   fs
-    .readdirSync(directory, { withFileTypes: true })
-    .flatMap((entry) =>
-      entry.isDirectory()
-        ? filesUnder(path.join(directory, entry.name))
-        : [path.join(directory, entry.name)],
-    );
+    .readdirSync(directory, { withFileTypes: true, recursive: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => path.join(entry.parentPath, entry.name));
 
 const specifiersOf = (file: string): string[] => {
   const text = fs.readFileSync(file, "utf8");
@@ -100,57 +91,33 @@ const reachedFrom = (key: string) => {
   ]);
 };
 
-describe("builtManifest", () => {
-  const source = {
-    name: "@scope/kit",
-    "//": "a note for maintainers",
-    private: true,
-    type: "module",
-    imports: { "#kit/*": "./*" },
-    exports: { "./core/a": "./core/a.ts" },
-    bin: { kit: "./bin/kit.ts" },
-    peerDependencies: { effect: "^4.0.5" },
-  };
-
-  it("drops the source-only fields, maps each export and bin to dist/, and appends the version", () => {
-    expect(JSON.stringify(builtManifest(source, "1.2.3"))).toBe(
-      JSON.stringify({
-        name: "@scope/kit",
-        type: "module",
-        exports: {
-          "./core/a": {
-            types: "./dist/core/a.d.mts",
-            default: "./dist/core/a.mjs",
-          },
-        },
-        bin: { kit: "dist/bin/kit.mjs" },
-        peerDependencies: { effect: "^4.0.5" },
-        version: "1.2.3",
-      }),
-    );
-  });
-
-  it("adds no version when none is given", () => {
-    expect(Object.keys(builtManifest(source))).toStrictEqual([
-      "name",
-      "type",
-      "exports",
-      "bin",
-      "peerDependencies",
-    ]);
-  });
-});
-
 describe("the built package", () => {
   it("lists in its manifest exactly the exports and bins the source lists", () => {
-    const sourceExports = source.exports;
-    const sourceBin = source.bin;
+    const {
+      "//": _note,
+      imports: _imports,
+      private: _private,
+      exports: sourceExports,
+      bin: sourceBin,
+      ...metadata
+    } = source;
     expect(Object.keys(manifest.exports)).toEqual(Object.keys(sourceExports));
     expect(Object.keys(manifest.bin)).toEqual(Object.keys(sourceBin));
     expect(entriesOf(source)).toHaveLength(
       Object.keys(sourceExports).length + Object.keys(sourceBin).length,
     );
-    expect(builtManifest(source)).toEqual(manifest);
+    const { exports: _exports, bin: _bin, ...built } = manifest;
+    expect(built).toStrictEqual({ ...metadata, version: "1.2.3" });
+    for (const [key, target] of Object.entries(sourceExports)) {
+      const stem = `./dist/${target.slice(2, -3)}`;
+      expect(Object.keys(manifest.exports[key])).toEqual(["types", "default"]);
+      expect(manifest.exports[key]).toStrictEqual({
+        types: `${stem}.d.mts`,
+        default: `${stem}.mjs`,
+      });
+    }
+    for (const [key, target] of Object.entries(sourceBin))
+      expect(manifest.bin[key]).toBe(`dist/${target.slice(2, -3)}.mjs`);
   });
 
   it("has a script and a declaration file behind every export", () => {
@@ -287,34 +254,20 @@ describe("the package as an app installs it", () => {
     );
   });
 
-  const importFrom = (specifier: string) => {
-    try {
-      return {
-        stdout: execFileSync(
-          "node",
-          [
-            "--input-type=module",
-            "--eval",
-            `const module = await import(${JSON.stringify(specifier)}); console.log(Object.keys(module).join(","));`,
-          ],
-          {
-            cwd: consumer(),
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "pipe"],
-          },
-        ),
-        stderr: "",
-      };
-    } catch (error) {
-      return {
-        stdout: "",
-        stderr: String((error as { stderr?: unknown }).stderr),
-      };
-    }
-  };
+  const importFrom = (specifier: string) =>
+    spawnSync(
+      "node",
+      [
+        "--input-type=module",
+        "--eval",
+        `const module = await import(${JSON.stringify(specifier)}); console.log(Object.keys(module).join(","));`,
+      ],
+      { cwd: consumer(), encoding: "utf8" },
+    );
 
   it("imports an exported module", () => {
-    expect(importFrom("@mw10013/rigging/core/app")).toEqual({
+    expect(importFrom("@mw10013/rigging/core/app")).toMatchObject({
+      status: 0,
       stdout: "NoAppError,app,appRoot\n",
       stderr: "",
     });
@@ -352,10 +305,12 @@ console.log(stack.stackName);`;
       "cloudflare/logs",
       "core/app.mjs",
       "dist/core/app.mjs",
-    ])
-      expect(
-        importFrom(`@mw10013/rigging/${internal}`).stderr,
-        internal,
-      ).toContain("ERR_PACKAGE_PATH_NOT_EXPORTED");
+    ]) {
+      const result = importFrom(`@mw10013/rigging/${internal}`);
+      expect(result.status, internal).not.toBe(0);
+      expect(result.stderr, internal).toContain(
+        "ERR_PACKAGE_PATH_NOT_EXPORTED",
+      );
+    }
   });
 });
